@@ -212,6 +212,7 @@
     "EffectToggle": "Toggle effect",
     "EffectEdit": "Edit effect",
     "EffectDelete": "Delete effect",
+    "MoveUndone": "Movement undone.",
     "ItemLocked": "Item sheets are locked. Only the GM can change them.",
     "ItemEffectsLocked": "Item effects are managed by the GM only.",
     "DeleteEffect": "Delete effect",
@@ -510,7 +511,7 @@
     "EffectSheetOther": "Other Abilities",
     "EffectSheetMeleeSkill": "Melee ability",
     "EffectSheetRangedSkill": "Ranged ability",
-    "EffectSheetMeleeAttack": "Melee combat",
+    "EffectSheetMeleeAttack": "Combat",
     "EffectSheetRangedAttack": "Shots",
     "EffectSheetInitiative": "Initiative",
     "EffectSheetResistanceBase": "Defense",
@@ -538,6 +539,9 @@
     "EffectSheetSpeed": "Speed",
     "EffectSheetMageLevel": "Mage level",
     "EffectSheetMagicDegree": "Magic rank",
+    "EffectLabelMovementSpeed": "Movement speed",
+    "EffectLabelCanRun": "Can run",
+    "EffectLabelSpeedMultiplier": "Speed multiplier",
     "EffectSheetGlobalBonus": "Level",
     "EffectSheetLuckBonus": "Luck",
     "EffectSheetCoefficient": "Modifier",
@@ -681,6 +685,7 @@
     "AvoidanceRoll": "Avoidance Roll",
     "RangedAttack": "Ranged Attack",
     "MeleeAttack": "Melee Attack",
+    "CombatRoll": "Combat Roll",
     
     "DamageTypeDiatrisi": "Piercing",
     "DamageTypeKroysi": "Bludgeoning",
@@ -759,6 +764,8 @@
     "NoteEmpty": "Empty note",
     
     "Settings": {
+      "RequireAltForMove": "Require Alt for right-click movement",
+      "RequireAltForMoveHint": "When enabled, right-clicking only moves the selected tokens while Alt is held. This guards against stray right-clicks on the canvas. Ctrl+Z undoes the last movement.",
       "LockItemSheets": "Lock item sheets",
       "LockItemSheetsHint": "When enabled, item and spell sheets are read-only for players. Only the GM and GM assistants can change them. Quantity is the exception and stays editable, for consumables. Players can also still move items between slots and right-click to choose what is in use.",
       "ShowTokenTooltips": "Show Token Tooltips",

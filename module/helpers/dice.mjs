@@ -174,7 +174,7 @@ export class AndragathimaRoll {
     modifier += options.bonus || 0;
     
     return this.basicRoll({
-      label: isRanged ? game.i18n.localize('ANDRAGATHIMA.RangedAttack') : 'Ζαριά Μάχης',
+      label: game.i18n.localize(isRanged ? 'ANDRAGATHIMA.RangedAttack' : 'ANDRAGATHIMA.CombatRoll'),
       modifier,
       targetNumber: options.targetNumber || 11,
       actor,

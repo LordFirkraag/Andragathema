@@ -404,9 +404,9 @@ Hooks.once("ready", async function() {
   });
   Hooks.on("canvasReady", onCanvasReady);
   // Invalidate wall cache when walls change at runtime
-  Hooks.on("createWall",  () => { _movWallsCache = null; });
-  Hooks.on("updateWall",  () => { _movWallsCache = null; });
-  Hooks.on("deleteWall",  () => { _movWallsCache = null; });
+  Hooks.on("createWall",  () => { _invalidateWallCaches(); });
+  Hooks.on("updateWall",  () => { _invalidateWallCaches(); });
+  Hooks.on("deleteWall",  () => { _invalidateWallCaches(); });
   
   // Register token tooltip hooks
   Hooks.on("hoverToken", onTokenHover);
@@ -448,7 +448,46 @@ Hooks.once("ready", async function() {
 
   // Right-click to move selected token to visible point
   document.addEventListener("pointerdown", (e) => {
-    if (e.button === 2) _rightDownPos = { x: e.clientX, y: e.clientY };
+    if (e.button !== 2) return;
+    const view = canvas?.app?.view;
+    const pivot = canvas?.stage?.pivot;
+    _rightPress = {
+      x: e.clientX, y: e.clientY,
+      lastX: e.clientX, lastY: e.clientY,
+      t: performance.now(),
+      pathLen: 0,
+      pivotX: pivot?.x ?? 0,
+      pivotY: pivot?.y ?? 0,
+      scale: canvas?.stage?.scale?.x ?? 1,
+      altKey: e.altKey,
+      // Ξεκίνησε το πάτημα πάνω στον καμβά ή πάνω σε παράθυρο/UI;
+      onCanvas: !!view && (e.target === view || !e.target?.closest?.('#interface, .app'))
+    };
+  }, true);
+  // Συνολική διαδρομή του δείκτη όσο κρατιέται το δεξί κουμπί. Η καθαρή
+  // μετατόπιση δεν αρκεί: πανάρισμα που γυρίζει κοντά στην αφετηρία έβγαινε
+  // μηδενική και περνούσε ως κλικ.
+  document.addEventListener("pointermove", (e) => {
+    const p = _rightPress;
+    if (p === null) return;
+    p.pathLen += Math.hypot(e.clientX - p.lastX, e.clientY - p.lastY);
+    p.lastX = e.clientX;
+    p.lastY = e.clientY;
+  }, true);
+  window.addEventListener("blur", () => { _rightPress = null; });
+  Hooks.on("canvasReady", () => { _rightPress = null; _moveUndo = null; });
+
+  // Ctrl+Z αναιρεί την τελευταία μετακίνηση με δεξί-κλικ. Αν δεν έχουμε κάτι
+  // δικό μας να αναιρέσουμε, αφήνουμε το πλήκτρο να πάει στο FoundryVTT, που
+  // το χρησιμοποιεί για το δικό του undo σε τοίχους/σχέδια.
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "KeyZ" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (document.activeElement?.isContentEditable) return;
+    if (!canvas?.ready || !_hasMoveUndo()) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    _undoLastMove().catch(console.error);
   }, true);
   document.addEventListener("contextmenu", onCanvasRightClick, true);
   _setupCanvasMouseTracking();
@@ -1575,7 +1614,7 @@ async function onRefreshToken(token, flags) {
  * Update all tokens when canvas is ready
  */
 function onCanvasReady() {
-  _movWallsCache = null;   // invalidate wall cache on scene change
+  _invalidateWallCaches();   // invalidate wall caches on scene change
 
   // Setup tooltips first
   setTimeout(() => {
@@ -1700,7 +1739,21 @@ let tokenTooltip = null;
 /* -------------------------------------------- */
 
 let _canvasMousePos = { x: 0, y: 0 };
-let _rightDownPos = null;
+
+// ── Αναγνώριση «ήταν αληθινό κλικ ή χειρονομία;» ────────────────────────────
+// Στα Windows το contextmenu έρχεται ΜΕΤΑ το pointerup, οπότε εδώ ξέρουμε
+// ολόκληρη τη χειρονομία. (Σε Linux/macOS πυροδοτείται στο pointerdown, όπου
+// διαδρομή και διάρκεια είναι ακόμη μηδέν και κρίνει μόνο το pivot.)
+let _rightPress = null;
+let _lastRightMoveAt = 0;
+
+const _RC_MAX_NET_PX = 5;      // καθαρή μετατόπιση αρχή → τέλος
+const _RC_MAX_PATH_PX = 12;    // συνολική διαδρομή του δείκτη
+const _RC_MAX_MS = 700;        // πιο αργό κράτημα δεν είναι κλικ
+const _RC_STALE_MS = 2000;     // πάτημα που ξεχάστηκε
+// Μικρό, ώστε να μην εμποδίζει τη σκόπιμη ανακατεύθυνση κίνησης. Με το Alt
+// ενεργό τα αθέλητα διπλά κλικ είναι ήδη απίθανα.
+const _RC_DEBOUNCE_MS = 150;
 
 function _onCanvasPointerMove(e) {
   try { _canvasMousePos = e.getLocalPosition(canvas.stage); } catch (_) {}
@@ -1722,11 +1775,11 @@ function onCanvasRightClick(e) {
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
   const controlled = canvas.tokens?.controlled ?? [];
   if (controlled.length === 0) return;
-  // Ignore if mouse moved during right-click (canvas pan drag)
-  if (_rightDownPos) {
-    const dx = e.clientX - _rightDownPos.x, dy = e.clientY - _rightDownPos.y;
-    if (dx * dx + dy * dy > 25) return; // >5px = drag
-  }
+
+  const press = _rightPress;
+  _rightPress = null;   // κάθε πάτημα κρίνεται μία φορά, ποτέ δεύτερη
+  if (!_isDeliberateRightClick(press, e)) return;
+
   const canvasX = _canvasMousePos.x;
   const canvasY = _canvasMousePos.y;
   // Don't intercept clicks on tokens (let normal context menu show)
@@ -1739,6 +1792,56 @@ function onCanvasRightClick(e) {
   e.preventDefault();
   e.stopImmediatePropagation();
   _rightClickMoveMultipleTokens([...controlled], canvasX, canvasY).catch(console.error);
+}
+
+function _requireAltForMove() {
+  try { return game.settings.get("andragathima", "requireAltForMove"); }
+  catch (_) { return false; }
+}
+
+/**
+ * Ήταν αυτό σκόπιμο δεξί κλικ για μετακίνηση, ή κάτι άλλο;
+ *
+ * Ο παλιός έλεγχος κοίταζε μόνο την καθαρή μετατόπιση δείκτη από το πάτημα
+ * στο contextmenu, και είχε πέντε τρύπες:
+ *   1. το _rightDownPos δεν καθαριζόταν ποτέ, οπότε ένα contextmenu χωρίς
+ *      πάτημα (πλήκτρο μενού, πάτημα που ξεκίνησε πάνω σε παράθυρο) έκρινε
+ *      με παλιά συντεταγμένη και περνούσε κατά τύχη,
+ *   2. πανάρισμα που γύριζε κοντά στην αφετηρία έβγαζε μετατόπιση ~0,
+ *   3. δεν κοίταζε καθόλου αν ο καμβάς όντως μετακινήθηκε,
+ *   4. κράτημα του κουμπιού χωρίς κίνηση περνούσε ως κλικ,
+ *   5. διπλό δεξί κλικ έστελνε δύο μετακινήσεις.
+ */
+function _isDeliberateRightClick(press, e) {
+  // Χωρίς πάτημα δεν υπάρχει χειρονομία να κριθεί
+  if (!press) return false;
+  if (!press.onCanvas) return false;
+
+  // Το Alt μετράει αν κρατήθηκε είτε στο πάτημα είτε στο contextmenu: δεν
+  // θέλουμε να χαθεί η κίνηση μόνο επειδή το άφησε λίγο πριν το κουμπί.
+  if (_requireAltForMove() && !press.altKey && !e.altKey) return false;
+
+  const now = performance.now();
+  const held = now - press.t;
+  if (held > _RC_STALE_MS) return false;
+  if (held > _RC_MAX_MS) return false;
+
+  // Αν ο καμβάς μετακινήθηκε ή άλλαξε zoom, ήταν χειρονομία χάρτη
+  const pivot = canvas?.stage?.pivot;
+  if (pivot && (Math.abs(pivot.x - press.pivotX) > 0.5 ||
+                Math.abs(pivot.y - press.pivotY) > 0.5)) return false;
+  const scale = canvas?.stage?.scale?.x ?? press.scale;
+  if (Math.abs(scale - press.scale) > 1e-6) return false;
+
+  const dx = e.clientX - press.x, dy = e.clientY - press.y;
+  if (dx * dx + dy * dy > _RC_MAX_NET_PX * _RC_MAX_NET_PX) return false;
+  if (press.pathLen > _RC_MAX_PATH_PX) return false;
+
+  // Δεύτερη μετακίνηση αμέσως μετά την προηγούμενη
+  if (now - _lastRightMoveAt < _RC_DEBOUNCE_MS) return false;
+  _lastRightMoveAt = now;
+
+  return true;
 }
 
 function _isSightBlocked(x1, y1, x2, y2) {
@@ -1927,6 +2030,55 @@ function _findNearestFreePosition(targetDocX, targetDocY, tw, th, occupied, step
 
 const _moveCancelMap = new Map();  // tokenId → { cancelled: boolean }
 
+/* -------------------------------------------- */
+/*  Αναίρεση τελευταίας μετακίνησης             */
+/* -------------------------------------------- */
+// Ένα επίπεδο αναίρεσης: κρατάμε τις θέσεις πριν την τελευταία μετακίνηση με
+// δεξί-κλικ. Πιάνει και τα λάθη που ξεφεύγουν από τους ελέγχους χειρονομίας.
+
+let _moveUndo = null;   // { sceneId, entries: [{ id, x, y }] }
+
+function _recordMoveUndo(tokens) {
+  if (!tokens.length) return;
+  _moveUndo = {
+    sceneId: canvas.scene?.id ?? null,
+    entries: tokens.map(tk => ({ id: tk.id, x: tk.document.x, y: tk.document.y }))
+  };
+}
+
+function _hasMoveUndo() {
+  return !!_moveUndo && _moveUndo.sceneId === (canvas.scene?.id ?? null);
+}
+
+async function _undoLastMove() {
+  const undo = _moveUndo;
+  _moveUndo = null;                    // ένα επίπεδο, καταναλώνεται
+  if (!undo) return;
+
+  const updates = [];
+  for (const entry of undo.entries) {
+    const token = canvas.tokens?.get(entry.id);
+    if (!token) continue;
+    if (!token.document.canUserModify(game.user, "update")) continue;
+    // Σταματάμε τυχόν κίνηση που τρέχει ακόμη, αλλιώς θα συνεχίσει πάνω μας
+    const cancel = _moveCancelMap.get(token.id);
+    if (cancel) cancel.cancelled = true;
+    await _haltTokenMovement(token);
+    if (token.document.x !== entry.x || token.document.y !== entry.y)
+      updates.push({ _id: entry.id, x: entry.x, y: entry.y });
+  }
+
+  if (updates.length === 0) return;
+  try {
+    await canvas.scene.updateEmbeddedDocuments("Token", updates, { animate: false });
+    ui.notifications.info(game.i18n.localize("ANDRAGATHIMA.MoveUndone"));
+  } catch (err) {
+    // Το στιγμιότυπο επιστρέφει, ώστε να υπάρχει δεύτερη ευκαιρία
+    _moveUndo = undo;
+    console.error("ANDRAGATHIMA | Αποτυχία αναίρεσης μετακίνησης", err);
+  }
+}
+
 function _cancelableWait(promise, cancelToken) {
   return new Promise(resolve => {
     const id = setInterval(() => {
@@ -1973,6 +2125,9 @@ async function _rightClickMoveMultipleTokens(tokens, canvasX, canvasY) {
     setTimeout(() => _hideTargetMarker(marker), 100);
     return;
   }
+
+  // Θέσεις πριν την κίνηση, για την αναίρεση
+  _recordMoveUndo(tokens);
 
   // Build occupied set from all tokens NOT in the moving set
   const movingIds = new Set(tokens.map(t => t.id));
@@ -2054,19 +2209,52 @@ async function _tryUnstickToken(token, gs) {
   }
 }
 
+/**
+ * Σταματά όντως την κίνηση που τρέχει πάνω σε ένα token.
+ *
+ * Στο FoundryVTT 13 η κίνηση των tokens είναι διαχειριζόμενη από τον πυρήνα
+ * (TokenDocument#stopMovement / #move, από το build 13.332). Το παλιό
+ * CanvasAnimation.terminateAnimation είναι API της v12 και δεν την αγγίζει
+ * καθόλου: γι' αυτό μια δεύτερη εντολή περίμενε να τελειώσει η πρώτη.
+ *
+ * Προσοχή: ο πυρήνας επιτρέπει να σταματήσει μια κίνηση μόνο ο χρήστης που
+ * την ξεκίνησε. Αν την ξεκίνησε άλλος, το stopMovement επιστρέφει false και
+ * η παλιά κίνηση συνεχίζει.
+ */
+async function _haltTokenMovement(token) {
+  const doc = token.document;
+  try {
+    if (typeof doc.stopMovement === "function") doc.stopMovement();
+    else CanvasAnimation.terminateAnimation(token.animationName ?? `Token.${token.id}`);
+  } catch (_) {}
+  // Περιμένουμε να κατακάτσει, ώστε η νέα διαδρομή να ξεκινήσει από το σημείο
+  // όπου όντως στάθηκε. Με φράγμα χρόνου, να μην κολλήσουμε ποτέ εδώ.
+  try {
+    await Promise.race([
+      Promise.resolve(token.movementAnimationPromise).catch(() => {}),
+      new Promise(r => setTimeout(r, 250))
+    ]);
+  } catch (_) {}
+}
+
 async function _moveOneToken(token, targetX, targetY, gs) {
   const cancelToken = { cancelled: false };
   const prevCancel = _moveCancelMap.get(token.id);
-  // Always use committed document position — visual (token.x/y) may be mid-animation
-  // inside a wall during an unstick, which would re-trap the token.
-  const startX = token.document.x;
-  const startY = token.document.y;
+  // Γραφόμαστε στον χάρτη ΠΡΙΝ το await: αλλιώς μια τρίτη εντολή που φτάνει
+  // όσο σταματάμε την πρώτη δεν θα μας έβρισκε, δεν θα μας ακύρωνε, και δύο
+  // κινήσεις θα έτρεχαν μαζί πάνω στο ίδιο token.
+  _moveCancelMap.set(token.id, cancelToken);
   if (prevCancel) {
     prevCancel.cancelled = true;
-    try { CanvasAnimation.terminateAnimation(token.animationName ?? `Token.${token.id}`); } catch (_) {}
-    try { await token.document.update({ x: startX, y: startY }, { animate: false }); } catch (_) {}
+    await _haltTokenMovement(token);
   }
-  _moveCancelMap.set(token.id, cancelToken);
+  // Η αφετηρία διαβάζεται ΜΕΤΑ το σταμάτημα, γιατί εκεί βρίσκεται πλέον όντως
+  // το token. Πριν, διαβαζόταν πριν την ακύρωση και έπιανε τον προορισμό της
+  // κίνησης που έτρεχε — ο χρήστης έβλεπε την παλιά κίνηση να ολοκληρώνεται.
+  // Κρατάμε τη θέση του document, όχι την οπτική: η οπτική μπορεί να είναι
+  // μέσα σε τοίχο σε ενδιάμεσο καρέ και θα ξαναπαγίδευε το token.
+  const startX = token.document.x;
+  const startY = token.document.y;
 
   // Declare here so finally can always access them regardless of early returns
   let marker = null;
@@ -2112,9 +2300,15 @@ async function _moveOneToken(token, targetX, targetY, gs) {
 
     for (const wp of waypoints) {
       if (!token.controlled || cancelToken.cancelled) break;
-      await token.document.update({ x: wp.x, y: wp.y });
+      // Το update ήταν ακάλυπτο: στη v13 περιμένει την διαχειριζόμενη κίνηση,
+      // οπότε ο βρόχος κολλούσε εδώ μέχρι να τελειώσει το σκέλος, όση ώρα και
+      // να είχε ακυρωθεί. Τώρα η ακύρωση μας βγάζει αμέσως.
+      await _cancelableWait(token.document.update({ x: wp.x, y: wp.y }), cancelToken);
+      if (cancelToken.cancelled) break;
       await _cancelableWait(new Promise(r => setTimeout(r, 60)), cancelToken);
-      await _cancelableWait(token._animation, cancelToken);
+      // movementAnimationPromise αντί του _animation της v12, που ήταν πλέον
+      // undefined και έκανε αυτή την αναμονή σιωπηλά άκυρη.
+      await _cancelableWait(token.movementAnimationPromise, cancelToken);
       if (cancelToken.cancelled) break;
       await _cancelableWait(new Promise(r => setTimeout(r, 80)), cancelToken);
     }
@@ -2150,40 +2344,11 @@ function showRangeCircles(token) {
 
   // Movement range color matches token disposition border
   const moveColor = _dispositionColor(token);
-  const isGridless = (canvas.grid.type ?? 0) === 0;
-  const stepPx = isGridless ? Math.max(Math.round(gridSize / 4), 10) : gridSize;
   const speed = token.actor.system?.combat?.speed?.value ?? 0;
   if (speed > 0) {
+    const stepPx = _rangeStepPx(speed);
     const reachable = _computeReachableCells(token, speed, stepPx);
-    if (reachable.size > 0) {
-      const gMove = new PIXI.Graphics();
-      gMove.lineStyle(0);
-      gMove.beginFill(moveColor, 0.10);
-      for (const k of reachable.keys()) {
-        const comma = k.indexOf(",");
-        const gx = parseInt(k.slice(0, comma));
-        const gy = parseInt(k.slice(comma + 1));
-        gMove.drawRect(gx * stepPx, gy * stepPx, stepPx, stepPx);
-      }
-      gMove.endFill();
-      gMove.lineStyle(2, moveColor, 0.85);
-      for (const k of reachable.keys()) {
-        const comma = k.indexOf(",");
-        const gx = parseInt(k.slice(0, comma));
-        const gy = parseInt(k.slice(comma + 1));
-        const neighbors = [[gx-1,gy],[gx+1,gy],[gx,gy-1],[gx,gy+1]];
-        const edges = [[0,0,0,1],[1,0,1,1],[0,0,1,0],[0,1,1,1]];
-        for (let i = 0; i < 4; i++) {
-          const [nx, ny] = neighbors[i];
-          if (!reachable.has(`${nx},${ny}`)) {
-            const [x1f, y1f, x2f, y2f] = edges[i];
-            gMove.moveTo((gx + x1f) * stepPx, (gy + y1f) * stepPx);
-            gMove.lineTo((gx + x2f) * stepPx, (gy + y2f) * stepPx);
-          }
-        }
-      }
-      _rangeCirclesContainer.addChild(gMove);
-    }
+    if (reachable.size > 0) _drawReachable(_rangeCirclesContainer, reachable, stepPx, moveColor);
   }
 
   // Red circle: attack radius, derived from token size alone
@@ -2197,6 +2362,83 @@ function showRangeCircles(token) {
   _rangeCirclesContainer.addChild(gRed);
 }
 
+/**
+ * Ανάλυση του πλέγματος εμβέλειας σε pixel.
+ *
+ * Σε gridless σκηνή δουλεύαμε πάντα σε βήμα gridSize/4, δηλαδή 16× περισσότερα
+ * κελιά από ό,τι σε grid. Με μεγάλη ταχύτητα αυτό ξεπερνούσε τις 40.000 κελιά
+ * και πάγωνε ο browser. Τώρα το βήμα χοντραίνει όσο χρειάζεται για να μείνει ο
+ * αριθμός κελιών κάτω από το budget — η εικόνα γίνεται λίγο πιο κοκκώδης αντί
+ * να κολλήσει το παιχνίδι.
+ */
+const _RANGE_CELL_BUDGET = 12000;
+
+function _rangeStepPx(speed) {
+  const gridSize = canvas.grid.size;
+  if ((canvas.grid.type ?? 0) !== 0) return gridSize;   // σε grid, ένα κελί = ένα βήμα
+
+  const gridDist = canvas.scene.grid.distance || 1;
+  let stepPx = Math.max(Math.round(gridSize / 4), 10);
+  for (let i = 0; i < 6; i++) {
+    const radiusSteps = speed / ((stepPx / gridSize) * gridDist);
+    // Ο προσπελάσιμος χώρος είναι περίπου δίσκος ακτίνας radiusSteps
+    if (Math.PI * radiusSteps * radiusSteps <= _RANGE_CELL_BUDGET) break;
+    stepPx *= 2;
+  }
+  return stepPx;
+}
+
+/**
+ * Σχεδιάζει τα προσπελάσιμα κελιά: γέμισμα σε οριζόντιες λωρίδες και περίγραμμα
+ * μόνο στις εξωτερικές ακμές.
+ *
+ * Πριν σχεδιαζόταν ένα rect ανά κελί — δεκάδες χιλιάδες rects σε ένα Graphics.
+ * Η συνένωση συνεχόμενων κελιών της ίδιας σειράς ρίχνει τη γεωμετρία σε λίγες
+ * εκατοντάδες rects, με ίδιο οπτικό αποτέλεσμα.
+ */
+function _drawReachable(container, reachable, stepPx, moveColor) {
+  const g = new PIXI.Graphics();
+
+  // Ομαδοποίηση ανά σειρά, για τη συνένωση σε λωρίδες
+  const rows = new Map();
+  for (const k of reachable.keys()) {
+    const gy = _cellGY(k);
+    let row = rows.get(gy);
+    if (row === undefined) rows.set(gy, (row = []));
+    row.push(_cellGX(k));
+  }
+
+  g.lineStyle(0);
+  g.beginFill(moveColor, 0.10);
+  for (const [gy, xs] of rows) {
+    xs.sort((a, b) => a - b);
+    let runStart = xs[0], prev = xs[0];
+    for (let i = 1; i <= xs.length; i++) {
+      const gx = xs[i];
+      if (i < xs.length && gx === prev + 1) { prev = gx; continue; }
+      g.drawRect(runStart * stepPx, gy * stepPx,
+                 (prev - runStart + 1) * stepPx, stepPx);
+      runStart = prev = gx;
+    }
+  }
+  g.endFill();
+
+  // Περίγραμμα: ακμή προς κελί που δεν είναι προσπελάσιμο
+  g.lineStyle(2, moveColor, 0.85);
+  for (const k of reachable.keys()) {
+    const gx = _cellGX(k);
+    const gy = _cellGY(k);
+    const x0 = gx * stepPx, y0 = gy * stepPx;
+    const x1 = x0 + stepPx, y1 = y0 + stepPx;
+    if (!reachable.has(_cellKey(gx - 1, gy))) { g.moveTo(x0, y0); g.lineTo(x0, y1); }
+    if (!reachable.has(_cellKey(gx + 1, gy))) { g.moveTo(x1, y0); g.lineTo(x1, y1); }
+    if (!reachable.has(_cellKey(gx, gy - 1))) { g.moveTo(x0, y0); g.lineTo(x1, y0); }
+    if (!reachable.has(_cellKey(gx, gy + 1))) { g.moveTo(x0, y1); g.lineTo(x1, y1); }
+  }
+
+  container.addChild(g);
+}
+
 function _dispositionColor(token) {
   const d = token.document.disposition;
   const c = CONFIG.Canvas.dispositionColors ?? {};
@@ -2207,6 +2449,66 @@ function _dispositionColor(token) {
   return 0x00FFFF;
 }
 
+// ── Κλειδιά κελιών ───────────────────────────────────────────────────────────
+// Τα κελιά κλειδώνονται σε ένα ακέραιο αντί για string `${gx},${gy}`.
+// Το BFS φτιάχνει δεκάδες χιλιάδες κλειδιά και ο σχεδιασμός τα διάβαζε πίσω με
+// slice + parseInt: καθαρή σπατάλη σε allocation και parsing.
+const _CELL_BIAS = 1 << 15;          // μετατοπίζει αρνητικές συντεταγμένες
+const _CELL_STRIDE = 1 << 16;
+const _cellKey = (gx, gy) => (gx + _CELL_BIAS) * _CELL_STRIDE + (gy + _CELL_BIAS);
+const _cellGX = (k) => Math.floor(k / _CELL_STRIDE) - _CELL_BIAS;
+const _cellGY = (k) => (k % _CELL_STRIDE) - _CELL_BIAS;
+
+// ── Cache καθαρότητας ακμής ──────────────────────────────────────────────────
+// Η διέλευση μιας ακμής κελιού εξαρτάται μόνο από τους τοίχους και το stepPx,
+// όχι από το token. Έτσι πολλαπλά επιλεγμένα tokens και επαναλαμβανόμενα
+// πατήματα του spacebar δεν ξαναπληρώνουν τη γεωμετρία.
+let _edgeClearCache = new Map();
+let _edgeClearStepPx = 0;
+const _EDGE_CACHE_MAX = 400000;
+
+function _clearEdgeClearCache() {
+  if (_edgeClearCache.size) _edgeClearCache = new Map();
+}
+
+function _isEdgeClear(gx, gy, dx, dy, stepPx) {
+  if (stepPx !== _edgeClearStepPx) {      // άλλαξε σκηνή ή τύπος grid
+    _edgeClearStepPx = stepPx;
+    _edgeClearCache = new Map();
+  } else if (_edgeClearCache.size > _EDGE_CACHE_MAX) {
+    _edgeClearCache = new Map();          // φράγμα μνήμης, όχι ορθότητας
+  }
+  // dx, dy ∈ [-2, 2], οπότε το dirId είναι μοναδικό στο 0..24
+  const dirId = (dx + 2) * 5 + (dy + 2);
+  const key = _cellKey(gx, gy) * 25 + dirId;
+  const hit = _edgeClearCache.get(key);
+  if (hit !== undefined) return hit;
+  const clear = !_isMovementBlocked(
+    (gx + 0.5) * stepPx, (gy + 0.5) * stepPx,
+    (gx + dx + 0.5) * stepPx, (gy + dy + 0.5) * stepPx
+  );
+  _edgeClearCache.set(key, clear);
+  return clear;
+}
+
+const _RANGE_DIRS = [
+  1, 0,  -1, 0,  0, 1,  0, -1,
+  1, 1,  -1, 1,  1, -1,  -1, -1,
+  2, 1,  2, -1,  -2, 1,  -2, -1,
+  1, 2,  -1, 2,  1, -2,  -1, -2
+];
+
+/**
+ * Τα κελιά που φτάνει το token με τη δεδομένη ταχύτητα, με Dijkstra.
+ *
+ * Πριν ήταν FIFO χαλάρωση χωρίς priority queue: κάθε φορά που βελτιωνόταν το
+ * κόστος ενός κελιού, το κελί ξαναμπαίνε στην ουρά και ξανάλεγχε όλους τους
+ * 16 γείτονες. Σε gridless σκηνή με ταχύτητα 20 αυτό έβγαζε 135.000 ελέγχους
+ * τοίχων για 19.500 κελιά — 6,7× περιττή δουλειά. Με το heap κάθε κελί
+ * επεκτείνεται ακριβώς μία φορά.
+ *
+ * @returns {Map<number, number>}  ακέραιο κλειδί κελιού → κόστος σε μέτρα
+ */
 function _computeReachableCells(token, speed, stepPx) {
   const doc = token.document;
   const gridSizePx = canvas.grid.size;
@@ -2216,42 +2518,73 @@ function _computeReachableCells(token, speed, stepPx) {
   const tokenH = Math.max(1, Math.round((doc.height * gridSizePx) / stepPx));
   const startGX = Math.round(doc.x / stepPx);
   const startGY = Math.round(doc.y / stepPx);
+  const limit = speed + 0.01;
 
   const dist = new Map();
-  const queue = [];
+  const done = new Set();
+  // Binary min-heap σε παράλληλους πίνακες (κόστος, κλειδί κελιού)
+  const hCost = [];
+  const hKey = [];
+
+  const push = (cost, key) => {
+    let i = hCost.length;
+    hCost.push(cost); hKey.push(key);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (hCost[p] <= hCost[i]) break;
+      const c = hCost[p]; hCost[p] = hCost[i]; hCost[i] = c;
+      const k = hKey[p];  hKey[p]  = hKey[i];  hKey[i]  = k;
+      i = p;
+    }
+  };
+
+  const pop = () => {
+    const topCost = hCost[0], topKey = hKey[0];
+    const lastCost = hCost.pop(), lastKey = hKey.pop();
+    const n = hCost.length;
+    if (n > 0) {
+      hCost[0] = lastCost; hKey[0] = lastKey;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < n && hCost[l] < hCost[m]) m = l;
+        if (r < n && hCost[r] < hCost[m]) m = r;
+        if (m === i) break;
+        const c = hCost[m]; hCost[m] = hCost[i]; hCost[i] = c;
+        const k = hKey[m];  hKey[m]  = hKey[i];  hKey[i]  = k;
+        i = m;
+      }
+    }
+    return [topCost, topKey];
+  };
 
   for (let tx = 0; tx < tokenW; tx++) {
     for (let ty = 0; ty < tokenH; ty++) {
-      const k = `${startGX + tx},${startGY + ty}`;
+      const k = _cellKey(startGX + tx, startGY + ty);
       dist.set(k, 0);
-      queue.push({ gx: startGX + tx, gy: startGY + ty, cost: 0 });
+      push(0, k);
     }
   }
 
-  const dirs = [
-    { dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 },
-    { dx: 1, dy: 1 }, { dx: -1, dy: 1 }, { dx: 1, dy: -1 }, { dx: -1, dy: -1 },
-    { dx: 2, dy: 1 }, { dx: 2, dy: -1 }, { dx: -2, dy: 1 }, { dx: -2, dy: -1 },
-    { dx: 1, dy: 2 }, { dx: -1, dy: 2 }, { dx: 1, dy: -2 }, { dx: -1, dy: -2 }
-  ];
+  while (hCost.length > 0) {
+    const [cost, key] = pop();
+    if (done.has(key)) continue;        // παλιά εγγραφή του heap
+    done.add(key);
+    const gx = _cellGX(key);
+    const gy = _cellGY(key);
 
-  for (let qi = 0; qi < queue.length; qi++) {
-    const { gx, gy, cost } = queue[qi];
-    for (const { dx, dy } of dirs) {
-      const ngx = gx + dx;
-      const ngy = gy + dy;
-      const stepMeters = Math.sqrt(dx * dx + dy * dy) * metersPerStep;
-      const newCost = cost + stepMeters;
-      if (newCost > speed + 0.01) continue;
-      const k = `${ngx},${ngy}`;
-      if ((dist.get(k) ?? Infinity) <= newCost + 0.01) continue;
-      const fromX = (gx + 0.5) * stepPx;
-      const fromY = (gy + 0.5) * stepPx;
-      const toX   = (ngx + 0.5) * stepPx;
-      const toY   = (ngy + 0.5) * stepPx;
-      if (_isMovementBlocked(fromX, fromY, toX, toY)) continue;
-      dist.set(k, newCost);
-      queue.push({ gx: ngx, gy: ngy, cost: newCost });
+    for (let d = 0; d < 32; d += 2) {
+      const dx = _RANGE_DIRS[d], dy = _RANGE_DIRS[d + 1];
+      const newCost = cost + Math.sqrt(dx * dx + dy * dy) * metersPerStep;
+      if (newCost > limit) continue;
+      const nk = _cellKey(gx + dx, gy + dy);
+      if (done.has(nk)) continue;
+      const prev = dist.get(nk);
+      if (prev !== undefined && prev <= newCost + 0.01) continue;
+      if (!_isEdgeClear(gx, gy, dx, dy, stepPx)) continue;
+      dist.set(nk, newCost);
+      push(newCost, nk);
     }
   }
   return dist;
@@ -2262,18 +2595,122 @@ function _computeReachableCells(token, speed, stepPx) {
 // ════════════════════════════════════════════════════════════════════════════
 
 let _movWallsCache = null;
+let _wallIndexCache = null;
+let _wallQueryStamp = 0;
+const _wallQueryResult = [];
+const _emptyWalls = [];
+
+function _invalidateWallCaches() {
+  _movWallsCache = null;
+  _wallIndexCache = null;
+  _clearEdgeClearCache();
+}
 
 // ── Wall cache ───────────────────────────────────────────────────────────────
 
 function _getMovWalls() {
   if (_movWallsCache) return _movWallsCache;
   _movWallsCache = [];
+  let i = 0;
   for (const w of (canvas.walls?.placeables ?? [])) {
     if ((w.document.move ?? 1) === 0) continue;
     const [x1, y1, x2, y2] = w.document.c;
-    _movWallsCache.push({ x1, y1, x2, y2 });
+    // Το AABB και το _i προϋπολογίζονται μία φορά: τα διαβάζει ο spatial index
+    // και το φθηνό AABB φίλτρο, δεκάδες χιλιάδες φορές ανά BFS εμβέλειας.
+    _movWallsCache.push({
+      x1, y1, x2, y2, _i: i++,
+      minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
+      minY: Math.min(y1, y2), maxY: Math.max(y1, y2)
+    });
   }
   return _movWallsCache;
+}
+
+// ── Spatial index ────────────────────────────────────────────────────────────
+// Χωρίς αυτό, κάθε έλεγχος διαδρομής σάρωνε ΟΛΟΥΣ τους τοίχους της σκηνής.
+// Το BFS εμβέλειας κάνει δεκάδες χιλιάδες ελέγχους, οπότε το κόστος ήταν
+// τοίχοι × ελέγχους — εκεί κόλλαγε το spacebar σε σκηνές με πολλούς τοίχους.
+
+function _getWallIndex() {
+  if (_wallIndexCache) return _wallIndexCache;
+  const walls = _getMovWalls();
+  if (walls.length === 0) return (_wallIndexCache = { walls, buckets: null });
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const w of walls) {
+    if (w.minX < minX) minX = w.minX;
+    if (w.maxX > maxX) maxX = w.maxX;
+    if (w.minY < minY) minY = w.minY;
+    if (w.maxY > maxY) maxY = w.maxY;
+  }
+
+  const cell = Math.max(canvas.grid?.size ?? 100, 50) * 4;
+  const cols = Math.floor((maxX - minX) / cell) + 1;
+  const rows = Math.floor((maxY - minY) / cell) + 1;
+  // Παθολογικά μεγάλη σκηνή: γραμμική σάρωση αντί για index-γίγαντα
+  if (!Number.isFinite(cols * rows) || cols * rows > 500000)
+    return (_wallIndexCache = { walls, buckets: null });
+
+  const buckets = new Array(cols * rows).fill(null);
+  for (const w of walls) {
+    const c0 = Math.floor((w.minX - minX) / cell), c1 = Math.floor((w.maxX - minX) / cell);
+    const r0 = Math.floor((w.minY - minY) / cell), r1 = Math.floor((w.maxY - minY) / cell);
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const i = r * cols + c;
+        if (buckets[i] === null) buckets[i] = [];
+        buckets[i].push(w);
+      }
+    }
+  }
+
+  _wallIndexCache = {
+    walls, buckets, cell, cols, rows, minX, minY,
+    stamp: new Int32Array(walls.length)
+  };
+  return _wallIndexCache;
+}
+
+/**
+ * Οι τοίχοι που μπορούν να απέχουν < pad από το τμήμα (x1,y1)-(x2,y2).
+ * Υπερσύνολο: φιλτράρει χωρικά, δεν αποφασίζει. Ο πίνακας επαναχρησιμοποιείται,
+ * οπότε ο καλών πρέπει να τον καταναλώσει πριν την επόμενη κλήση.
+ */
+function _wallsNear(x1, y1, x2, y2, pad) {
+  const idx = _getWallIndex();
+  if (!idx.buckets) return idx.walls;
+
+  const { buckets, cell, cols, rows, minX, minY, stamp } = idx;
+  const qMinX = Math.min(x1, x2) - pad, qMaxX = Math.max(x1, x2) + pad;
+  const qMinY = Math.min(y1, y2) - pad, qMaxY = Math.max(y1, y2) + pad;
+
+  let c0 = Math.floor((qMinX - minX) / cell), c1 = Math.floor((qMaxX - minX) / cell);
+  let r0 = Math.floor((qMinY - minY) / cell), r1 = Math.floor((qMaxY - minY) / cell);
+  if (c1 < 0 || r1 < 0 || c0 >= cols || r0 >= rows) return _emptyWalls;
+  if (c0 < 0) c0 = 0;
+  if (r0 < 0) r0 = 0;
+  if (c1 >= cols) c1 = cols - 1;
+  if (r1 >= rows) r1 = rows - 1;
+
+  const out = _wallQueryResult;
+  out.length = 0;
+  const q = ++_wallQueryStamp;
+  for (let r = r0; r <= r1; r++) {
+    const row = r * cols;
+    for (let c = c0; c <= c1; c++) {
+      const bucket = buckets[row + c];
+      if (bucket === null) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const w = bucket[i];
+        if (stamp[w._i] === q) continue;   // ο ίδιος τοίχος είναι σε πολλά buckets
+        stamp[w._i] = q;
+        // Φθηνό AABB φίλτρο πριν την ακριβή γεωμετρία
+        if (w.maxX < qMinX || w.minX > qMaxX || w.maxY < qMinY || w.minY > qMaxY) continue;
+        out.push(w);
+      }
+    }
+  }
+  return out;
 }
 
 // ── Point → segment distance ─────────────────────────────────────────────────
@@ -2324,7 +2761,9 @@ function _wallSegSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
 // Ελέγχει αν το κυκλικό token (κέντρο cx,cy, ακτίνα radius) δεν εφάπτεται τοίχου.
 
 function _isCirclePositionClear(cx, cy, radius) {
-  for (const w of _getMovWalls()) {
+  const near = _wallsNear(cx, cy, cx, cy, radius);
+  for (let i = 0; i < near.length; i++) {
+    const w = near[i];
     if (_wallPointSegDist(cx, cy, w.x1, w.y1, w.x2, w.y2) < radius) return false;
   }
   return true;
@@ -2339,7 +2778,9 @@ function _isCirclePathClear(x1, y1, x2, y2, radius) {
   const limit = radius;
   if (Math.abs(x2 - x1) < 0.0001 && Math.abs(y2 - y1) < 0.0001)
     return _isCirclePositionClear(x1, y1, radius);
-  for (const w of _getMovWalls()) {
+  const near = _wallsNear(x1, y1, x2, y2, limit);
+  for (let i = 0; i < near.length; i++) {
+    const w = near[i];
     if (_wallSegSegDist(x1, y1, x2, y2, w.x1, w.y1, w.x2, w.y2) < limit) return false;
   }
   return true;
@@ -3500,6 +3941,17 @@ async function preloadHandlebarsTemplates() {
 
 // Register system settings
 function registerSystemSettings() {
+  // Απαίτηση Alt για μετακίνηση με δεξί-κλικ: χωρίς αυτό, κάθε αθέλητο
+  // δεξί-κλικ σε άδειο σημείο του καμβά κουνάει τα επιλεγμένα tokens.
+  game.settings.register("andragathima", "requireAltForMove", {
+    name: "ANDRAGATHIMA.Settings.RequireAltForMove",
+    hint: "ANDRAGATHIMA.Settings.RequireAltForMoveHint",
+    scope: "world",
+    config: true,
+    default: true,
+    type: Boolean
+  });
+
   // Κλείδωμα φύλλων αντικειμένων: όταν είναι ενεργό, μόνο GM και GM assistant
   // μπορούν να γράψουν σε αντικείμενα και ξόρκια.
   game.settings.register("andragathima", "lockItemSheets", {

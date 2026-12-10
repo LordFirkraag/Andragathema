@@ -1,5 +1,6 @@
 import { AndragathimaRoll } from "../helpers/dice.mjs";
 import { combineEffectBonus, getWeaponEffectBonuses } from "../helpers/stacking.mjs";
+import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
 
 /**
  * Extend the basic ActorSheet for ΑΝΔΡΑΓΑΘΗΜΑ
@@ -205,47 +206,7 @@ export class AndragathimaActorSheet extends ActorSheet {
    * Convert system paths to readable Greek labels
    */
   _getEffectChangeLabel(key) {
-    const labelMap = {
-      'system.abilities.dyn.value': 'Δύναμη',
-      'system.abilities.epi.value': 'Επιδεξιότητα', 
-      'system.abilities.kra.value': 'Κράση',
-      'system.abilities.eyf.value': 'Ευφυΐα',
-      'system.abilities.sof.value': 'Σοφία',
-      'system.abilities.xar.value': 'Χάρισμα',
-      'system.abilities.dyn.modifier': 'Δύναμη (τροποποιητής)',
-      'system.abilities.epi.modifier': 'Επιδεξιότητα (τροποποιητής)',
-      'system.abilities.kra.modifier': 'Κράση (τροποποιητής)',
-      'system.abilities.xar.modifier': 'Χάρισμα (τροποποιητής)',
-      'system.saves.ant.base': 'Αντανακλαστικά',
-      'system.saves.mya.base': 'Μυαλό',
-      'system.saves.som.base': 'Σώμα',
-      'system.saves.ant.modifier': 'Αντανακλαστικά (τροποποιητής)',
-      'system.combat.melee.value': 'Σώμα με σώμα',
-      'system.combat.ranged.value': 'Μακρόθεν',
-      'system.combat.meleeAttack.modifier': 'Επίθεση σώμα με σώμα (τροποποιητής)',
-      'system.combat.rangedAttack.modifier': 'Επίθεση μακρόθεν (τροποποιητής)',
-      'system.combat.initiative.value': 'Πρωτοβουλία',
-      'system.other.initiative': 'Πρωτοβουλία (τροποποιητής)',
-      'system.resistances.base': game.i18n.localize('ANDRAGATHIMA.Resistance'),
-      'system.resistances.diatrisi': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.ResistanceDiatrisi').toLowerCase()}`,
-      'system.resistances.kroysi': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.ResistanceKroysi').toLowerCase()}`,
-      'system.resistances.tomi': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.ResistanceTomi').toLowerCase()}`,
-      'system.resistances.keravnos': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageKeravnos').toLowerCase()}`,
-      'system.resistances.oxy': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageOxy').toLowerCase()}`,
-      'system.resistances.fotia': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageFotia').toLowerCase()}`,
-      'system.resistances.psyxos': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamagePsyxos').toLowerCase()}`,
-      'system.resistances.magiki': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageMagiki').toLowerCase()}`,
-      'system.other.pali.value': 'Πάλη',
-      'system.other.eystatheia.value': 'Ευστάθεια',
-      'system.other.speed.value': 'Ταχύτητα',
-      'system.movement.speed': 'Ταχύτητα κίνησης',
-      'system.other.canRun': 'Δυνατότητα τρεξίματος',
-      'system.other.speedMultiplier': 'Πολλαπλασιαστής ταχύτητας',
-      'system.magic.level.value': 'Επίπεδο μάγου',
-      'system.magic.degree.value': 'Βαθμός μαγείας'
-    };
-    
-    return labelMap[key] || key;
+    return getEffectChangeLabel(key);
   }
 
   /**
@@ -1371,7 +1332,7 @@ export class AndragathimaActorSheet extends ActorSheet {
     
     const label = isRanged ?
       `${weaponData.name} - ${game.i18n.localize('ANDRAGATHIMA.RangedAttack')}` :
-      `${weaponData.name} - Ζαριά Μάχης`;
+      `${weaponData.name} - ${game.i18n.localize('ANDRAGATHIMA.CombatRoll')}`;
 
     // Target numbers toggle only affects display, calculations remain the same
     return await AndragathimaRoll.basicRoll({

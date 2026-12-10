@@ -1,0 +1,3 @@
+# Το README είναι UTF-16 LE με BOM. Χωρίς αυτό, το git το βλέπει ως binary
+# και δεν δείχνει diff. Έτσι το αποθηκεύει ως UTF-8 και το δίνει UTF-16 στον δίσκο.
+README.md text eol=crlf working-tree-encoding=UTF-16LE-BOM

@@ -212,6 +212,7 @@
     "EffectToggle": "Εναλλαγή επίδρασης",
     "EffectEdit": "Επεξεργασία επίδρασης",
     "EffectDelete": "Διαγραφή επίδρασης",
+    "MoveUndone": "Η μετακίνηση αναιρέθηκε.",
     "ItemLocked": "Τα φύλλα αντικειμένων είναι κλειδωμένα. Μόνο ο GM μπορεί να τα αλλάξει.",
     "ItemEffectsLocked": "Τα effects των αντικειμένων τα διαχειρίζεται μόνο ο GM.",
     "DeleteEffect": "Διαγραφή επίδρασης",
@@ -510,7 +511,7 @@
     "EffectSheetOther": "Άλλες Ικανότητες",
     "EffectSheetMeleeSkill": "Ικανότητα σώμα με σώμα",
     "EffectSheetRangedSkill": "Ικανότητα μακρόθεν",
-    "EffectSheetMeleeAttack": "Μάχη σώμα με σώμα",
+    "EffectSheetMeleeAttack": "Μάχη",
     "EffectSheetRangedAttack": "Βολές",
     "EffectSheetInitiative": "Πρωτοβουλία",
     "EffectSheetResistanceBase": "Άμυνα",
@@ -538,6 +539,9 @@
     "EffectSheetSpeed": "Ταχύτητα",
     "EffectSheetMageLevel": "Επίπεδο μάγου",
     "EffectSheetMagicDegree": "Βαθμός μαγείας",
+    "EffectLabelMovementSpeed": "Ταχύτητα κίνησης",
+    "EffectLabelCanRun": "Δυνατότητα τρεξίματος",
+    "EffectLabelSpeedMultiplier": "Πολλαπλασιαστής ταχύτητας",
     "EffectSheetGlobalBonus": "Επίπεδο",
     "EffectSheetLuckBonus": "Τύχη",
     "EffectSheetCoefficient": "Συντελεστής",
@@ -681,6 +685,7 @@
     "AvoidanceRoll": "Ζαριά αποφυγής",
     "RangedAttack": "Επίθεση μακρόθεν",
     "MeleeAttack": "Επίθεση σώμα με σώμα",
+    "CombatRoll": "Ζαριά Μάχης",
     
     
     "AbilityDynGenitive": "Δύναμης",
@@ -773,6 +778,8 @@
     "NoteEmpty": "Κενή σημείωση",
     
     "Settings": {
+      "RequireAltForMove": "Απαίτηση Alt για μετακίνηση με δεξί-κλικ",
+      "RequireAltForMoveHint": "Όταν είναι ενεργό, η μετακίνηση επιλεγμένων tokens με δεξί-κλικ γίνεται μόνο με πατημένο το Alt. Προστατεύει από αθέλητα δεξιά κλικ στον καμβά. Το Ctrl+Z αναιρεί την τελευταία μετακίνηση.",
       "LockItemSheets": "Κλείδωμα φύλλων αντικειμένων",
       "LockItemSheetsHint": "Όταν είναι ενεργό, τα φύλλα αντικειμένων και ξορκιών είναι μόνο για ανάγνωση για τους παίκτες. Μόνο ο GM και οι βοηθοί GM μπορούν να τα αλλάξουν. Εξαίρεση είναι η ποσότητα, που μένει επεξεργάσιμη για τα αναλώσιμα. Οι παίκτες εξακολουθούν επίσης να μετακινούν αντικείμενα στις θέσεις τους και να επιλέγουν με δεξί κλικ τι χρησιμοποιείται.",
       "ShowTokenTooltips": "Πληροφορίες μάρκας",

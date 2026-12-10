@@ -424,7 +424,7 @@ export class AndragathimaItem extends Item {
     
     // Build flavor text
     let flavor = `<div class="andragathima-chat-message">
-      <h3>${this.name} - ${isRanged ? game.i18n.localize('ANDRAGATHIMA.RangedAttack') : game.i18n.localize('ANDRAGATHIMA.MeleeAttack')}</h3>`;
+      <h3>${this.name} - ${game.i18n.localize(isRanged ? 'ANDRAGATHIMA.RangedAttack' : 'ANDRAGATHIMA.CombatRoll')}</h3>`;
     
     if (critical) {
       flavor += `<div class="critical">⚔️ ${game.i18n.localize('ANDRAGATHIMA.CriticalHit')} ⚔️</div>`;

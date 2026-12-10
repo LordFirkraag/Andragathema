@@ -1526,7 +1526,7 @@ export class AndragathimaActor extends Actor {
     const isRanged = options.ranged || false;
     
     const modifier = isRanged ? combat.ranged.attack : combat.melee.attack;
-    const label = isRanged ? game.i18n.localize('ANDRAGATHIMA.RangedAttack') : game.i18n.localize('ANDRAGATHIMA.MeleeAttack');
+    const label = game.i18n.localize(isRanged ? 'ANDRAGATHIMA.RangedAttack' : 'ANDRAGATHIMA.CombatRoll');
 
     // Create the roll
     const roll = await new Roll(`1d20 + ${modifier}`, this.getRollData()).evaluate({async: true});

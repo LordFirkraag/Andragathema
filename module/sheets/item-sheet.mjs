@@ -1,3 +1,5 @@
+import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
+
 /**
  * Extend the basic ItemSheet for ΑΝΔΡΑΓΑΘΗΜΑ
  * @extends {ItemSheet}
@@ -642,48 +644,7 @@ export class AndragathimaItemSheet extends ItemSheet {
    * Get human-readable label for effect change key
    */
   _getEffectChangeLabel(key) {
-    const labelMap = {
-      'system.abilities.dyn.value': 'Δύναμη',
-      'system.abilities.epi.value': 'Επιδεξιότητα', 
-      'system.abilities.kra.value': 'Κράση',
-      'system.abilities.eyf.value': 'Ευφυΐα',
-      'system.abilities.sof.value': 'Σοφία',
-      'system.abilities.xar.value': 'Χάρισμα',
-      'system.saves.ant.base': 'Αντανακλαστικά',
-      'system.saves.mya.base': 'Μυαλό',
-      'system.saves.som.base': 'Σώμα',
-      'system.combat.melee.value': 'Σώμα με σώμα',
-      'system.combat.ranged.value': 'Μακρόθεν',
-      'system.combat.meleeAttack.value': 'Επίθεση σώμα με σώμα',
-      'system.combat.rangedAttack.value': 'Επίθεση μακρόθεν',
-      'system.combat.initiative.value': 'Πρωτοβουλία',
-      'system.resistances.base': game.i18n.localize('ANDRAGATHIMA.Resistance'),
-      'system.resistances.diatrisi': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.ResistanceDiatrisi').toLowerCase()}`,
-      'system.resistances.kroysi': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.ResistanceKroysi').toLowerCase()}`,
-      'system.resistances.tomi': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.ResistanceTomi').toLowerCase()}`,
-      'system.resistances.keravnos': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageKeravnos').toLowerCase()}`,
-      'system.resistances.oxy': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageOxy').toLowerCase()}`,
-      'system.resistances.fotia': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageFotia').toLowerCase()}`,
-      'system.resistances.psyxos': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamagePsyxos').toLowerCase()}`,
-      'system.resistances.magiki': `${game.i18n.localize('ANDRAGATHIMA.Resistance')} ${game.i18n.localize('ANDRAGATHIMA.DamageMagiki').toLowerCase()}`,
-      'system.damage.base': 'Βασική ζημιά',
-      'system.damage.diatrisi': 'Ζημιά διάτρησης',
-      'system.damage.kroysi': 'Ζημιά κρούσης',
-      'system.damage.tomi': 'Ζημιά τομής',
-      'system.damage.keravnos': 'Ζημιά κεραυνού',
-      'system.damage.oxy': 'Ζημιά οξέος',
-      'system.damage.fotia': 'Ζημιά φωτιάς',
-      'system.damage.psyxos': 'Ζημιά ψύχους',
-      'system.damage.magiki': 'Ζημιά μαγικής',
-      'system.damage.mental': 'Ζημιά μυαλού',
-      'system.damage.desecration': 'Ζημιά βεβήλωσης',
-      'system.other.speed.value': 'Ταχύτητα',
-      'system.other.pali.value': 'Πάλη',
-      'system.other.eystatheia.value': 'Ευστάθεια',
-      'system.magic.degree.value': 'Βαθμός μαγείας'
-    };
-    
-    return labelMap[key] || key;
+    return getEffectChangeLabel(key);
   }
 
   /**
