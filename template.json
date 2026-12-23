@@ -823,6 +823,13 @@
           "maxLevel": 1,
           "hasSkill": false
         },
+        "anarrixisi": {
+          "name": "Αναρρίχηση",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 2,
+          "hasSkill": false
+        },
         "anarixitis": {
           "name": "Αναρριχητής",
           "level": 0,
@@ -839,6 +846,13 @@
           "name": "Ανίχνευση μαγείας",
           "level": 0,
           "maxLevel": 3,
+          "hasSkill": false
+        },
+        "antilipsi_zois": {
+          "name": "Αντίληψη ζωής",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 9,
           "hasSkill": false
         },
         "apofygi": {
@@ -863,6 +877,20 @@
           "name": "Ασύλληπτος νους",
           "level": 0,
           "maxLevel": 1,
+          "hasSkill": false
+        },
+        "asomatos": {
+          "name": "Ασώματος",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 20,
+          "hasSkill": false
+        },
+        "aytomato": {
+          "name": "Αυτόματο",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 30,
           "hasSkill": false
         },
         "afantos": {
@@ -911,6 +939,20 @@
           "name": "Γρήγορος στο τράβηγμα",
           "level": 0,
           "maxLevel": 1,
+          "hasSkill": false
+        },
+        "den_exei_xeria": {
+          "name": "Δεν έχει χέρια",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": -4,
+          "hasSkill": false
+        },
+        "den_borei_na_milisei": {
+          "name": "Δεν μπορεί να μιλήσει",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": -4,
           "hasSkill": false
         },
         "dilithiriastis": {
@@ -997,6 +1039,20 @@
           "maxLevel": 1,
           "hasSkill": false
         },
+        "erpein": {
+          "name": "Έρπειν",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 2,
+          "hasSkill": false
+        },
+        "eyaisthisia_sto_asimi": {
+          "name": "Ευαισθησία στο ασήμι",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": -2,
+          "hasSkill": false
+        },
         "thalassolykos": {
           "name": "Θαλασσόλυκος",
           "level": 0,
@@ -1007,6 +1063,13 @@
           "name": "Θεραπευτής",
           "level": 0,
           "maxLevel": 2,
+          "hasSkill": false
+        },
+        "thermiki_orasi": {
+          "name": "Θερμική όραση",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 2,
           "hasSkill": false
         },
         "thirioдomastis": {
@@ -1081,6 +1144,13 @@
           "maxLevel": 1,
           "hasSkill": false
         },
+        "kradasmiki_dektikotita": {
+          "name": "Κραδασμική δεκτικότητα",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 2,
+          "hasSkill": false
+        },
         "kynigos": {
           "name": "Κυνηγός",
           "level": 0,
@@ -1105,8 +1175,28 @@
           "maxLevel": 1,
           "hasSkill": false
         },
+        "matia_tis_psychis": {
+          "name": "Μάτια της ψυχής",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 5,
+          "hasSkill": false
+        },
         "miхaneytis": {
           "name": "Μηχανευτής",
+          "level": 0,
+          "maxLevel": 1,
+          "hasSkill": false
+        },
+        "nekrozontanos": {
+          "name": "Νεκροζώντανος",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 40,
+          "hasSkill": false
+        },
+        "nychterini_orasi": {
+          "name": "Νυχτερινή όραση",
           "level": 0,
           "maxLevel": 1,
           "hasSkill": false
@@ -1129,14 +1219,33 @@
           "maxLevel": 1,
           "hasSkill": false
         },
+        "oxeia_orasi": {
+          "name": "Οξεία όραση",
+          "level": 0,
+          "maxLevel": 1,
+          "hasSkill": false
+        },
         "opla": {
           "name": "Όπλα",
           "level": 0,
           "maxLevel": 3,
           "hasSkill": false
         },
+        "orasi_aoraton": {
+          "name": "Όραση αοράτων",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 2,
+          "hasSkill": false
+        },
         "ormitikos": {
           "name": "Ορμητικός",
+          "level": 0,
+          "maxLevel": 1,
+          "hasSkill": false
+        },
+        "osfrisi": {
+          "name": "Όσφρηση",
           "level": 0,
           "maxLevel": 1,
           "hasSkill": false
@@ -1163,6 +1272,13 @@
           "name": "Προαίσθηση κινδύνου",
           "level": 0,
           "maxLevel": 1,
+          "hasSkill": false
+        },
+        "ptisi": {
+          "name": "Πτήση",
+          "level": 0,
+          "maxLevel": 3,
+          "cost": 2,
           "hasSkill": false
         },
         "sakatema": {
@@ -1255,6 +1371,13 @@
           "maxLevel": 1,
           "hasSkill": false
         },
+        "yperythri_orasi": {
+          "name": "Υπέρυθρη όραση",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": 2,
+          "hasSkill": false
+        },
         "ypoyли_epithesi": {
           "name": "Ύπουλη επίθεση",
           "level": 0,
@@ -1271,6 +1394,13 @@
           "name": "Φίλος των ζώων",
           "level": 0,
           "maxLevel": 1,
+          "hasSkill": false
+        },
+        "fovos_toy_iliou": {
+          "name": "Φόβος του Ήλιου",
+          "level": 0,
+          "maxLevel": 1,
+          "cost": -2,
           "hasSkill": false
         },
         "xoris_ixni": {

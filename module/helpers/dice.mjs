@@ -1,3 +1,5 @@
+import { localizeDamageType } from "./damage-types.mjs";
+
 /**
  * ΑΝΔΡΑΓΑΘΗΜΑ Dice Rolling System
  * Implements the core d20 mechanics with staged success
@@ -210,7 +212,7 @@ export class AndragathimaRoll {
     modifier += options.bonus || 0;
     
     const result = await this.basicRoll({
-      label: `Ζημιά (${CONFIG.ANDRAGATHIMA.damageTypes[damageType]})`,
+      label: `Ζημιά (${localizeDamageType(damageType)})`,
       modifier,
       targetNumber: options.targetNumber || 11,
       actor
@@ -234,7 +236,7 @@ export class AndragathimaRoll {
     const modifier = actorData.resistances[damageType].value || 0;
     
     return this.basicRoll({
-      label: `Άμυνα (${CONFIG.ANDRAGATHIMA.damageTypes[damageType]})`,
+      label: `Άμυνα (${localizeDamageType(damageType)})`,
       modifier,
       targetNumber: options.targetNumber || 11,
       actor

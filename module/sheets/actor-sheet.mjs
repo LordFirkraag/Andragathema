@@ -1,12 +1,24 @@
 import { AndragathimaRoll } from "../helpers/dice.mjs";
 import { combineEffectBonus, getWeaponEffectBonuses } from "../helpers/stacking.mjs";
+import { localizeDamageType } from "../helpers/damage-types.mjs";
 import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
+import { SheetStateMixin } from "../helpers/sheet-state.mjs";
+import { recycleItem, getRecycleBin, RecycleBinApplication } from "../helpers/recycle-bin.mjs";
 
 /**
  * Extend the basic ActorSheet for ΑΝΔΡΑΓΑΘΗΜΑ
  * @extends {ActorSheet}
  */
-export class AndragathimaActorSheet extends ActorSheet {
+export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
+
+  /** Στήλες του πλέγματος «Ποικίλα αντικείμενα». */
+  static MISC_SLOT_COLUMNS = 5;
+
+  /** Ελάχιστες θέσεις: το βασικό πλέγμα 5×4, ακόμη κι αν είναι άδειο. */
+  static MISC_MIN_SLOTS = 20;
+
+  /** Φράγμα ασφαλείας για αποθηκευμένο index που έχει ξεφύγει. */
+  static MISC_MAX_SLOTS = 400;
 
 
   /** @override */
@@ -16,7 +28,10 @@ export class AndragathimaActorSheet extends ActorSheet {
       template: "systems/andragathima/templates/actor/actor-sheet.html",
       width: 800,
       height: 680,
-      tabs: [{ navSelector: ".vertical-tabs", contentSelector: ".sheet-body", initial: "overview" }]
+      tabs: [{ navSelector: ".vertical-tabs", contentSelector: ".sheet-body", initial: "overview" }],
+      // Οι containers που κυλούν: χωρίς αυτά το Foundry ξεχνά τη θέση κύλισης
+      // σε κάθε ξαναζωγράφισμα (και υπάρχει ένα σε κάθε αυτόματη αποθήκευση).
+      scrollY: [".sheet-body", ".sheet-body .tab", ".character-stats", ".container-body", ".note-body textarea"]
     });
   }
 
@@ -27,9 +42,16 @@ export class AndragathimaActorSheet extends ActorSheet {
   }
 
   /** @override */
-  async _render(force, options = {}) {
-    await super._render(force, options);
-    
+  async close(options) {
+    // Το κλείσιμο δεν στέλνει mouseleave, οπότε το tooltip θα έμενε στην οθόνη.
+    this._hideTooltip();
+    return super.close(options);
+  }
+
+  /** @override */
+  async _onAfterRender(force, options) {
+    await super._onAfterRender(force, options);
+
     // Set container window size after rendering
     if (this.actor.type === 'container') {
       this.setPosition({
@@ -37,7 +59,7 @@ export class AndragathimaActorSheet extends ActorSheet {
         height: 290
       });
     }
-    
+
     // Set note window size after rendering (taller for rich text editor)
     if (this.actor.type === 'note') {
       this.setPosition({
@@ -72,6 +94,9 @@ export class AndragathimaActorSheet extends ActorSheet {
 
     // Check if actor has active tokens for conditional editing behavior
     context.hasActiveTokens = this.actor.getActiveTokens().length > 0;
+
+    // Πόσα περιμένουν στον κάδο ανακύκλωσης, για τον μετρητή δίπλα στον τίτλο
+    context.recycleBinCount = getRecycleBin(this.actor).length;
 
     // Prepare character data and items.
     if (actorData.type == 'character') {
@@ -289,11 +314,12 @@ export class AndragathimaActorSheet extends ActorSheet {
       }
     }
     
-    // Add experience from skills (1 point per level)
+    // Add experience from skills (1 point per level by default; some NPC skills
+    // cost more, and a couple give points back - βλ. "cost" στο template.json)
     for (let [key, skill] of Object.entries(system.skills)) {
       if (key === 'aspides') continue;
       if (skill.hasSkill && skill.level > 0) {
-        totalExp += skill.level;
+        totalExp += skill.level * (skill.cost ?? 1);
       }
     }
     
@@ -382,64 +408,13 @@ export class AndragathimaActorSheet extends ActorSheet {
 
   /**
    * Prepare miscellaneous equipment slots
+   *
+   * Μία πηγή αλήθειας: ό,τι βλέπει το template είναι ακριβώς ό,τι βλέπει και η
+   * λογική του drag & drop. Παλιότερα υπήρχαν δύο σχεδόν ίδιες υλοποιήσεις και
+   * αποκλίνανε.
    */
   _prepareMiscEquipmentSlots(context) {
-    // Create array of 20 slots
-    context.miscEquipmentSlots = new Array(20).fill(null);
-    
-    // Get all items that are not equipped in specific equipment slots (excluding spells)
-    const unequippedItems = Array.from(this.actor.items).filter(item => {
-      // Exclude spells from misc slots
-      if (item.type === "spell") return false;
-      
-      // Check if item is in equipment slots
-      const slots = this.actor.system.equipment?.slots || {};
-      const quickItems = this.actor.system.equipment?.quickItems || [];
-      
-      // Check if item is in equipment slots
-      for (let slotData of Object.values(slots)) {
-        if (slotData.id && slotData.id === item.id) {
-          return false; // Item is equipped in an equipment slot
-        }
-      }
-      
-      // Check if item is in quick items
-      for (let quickItem of quickItems) {
-        if (quickItem.id && quickItem.id === item.id) {
-          return false; // Item is in quick items
-        }
-      }
-      
-      return true; // Item is not equipped anywhere, should go to misc slots
-    });
-    
-    // Place items in misc slots based on their stored misc slot index
-    unequippedItems.forEach((item) => {
-      const miscSlotIndex = item.flags?.andragathima?.miscSlotIndex;
-      
-      if (miscSlotIndex !== undefined && miscSlotIndex !== null && 
-          miscSlotIndex >= 0 && miscSlotIndex < 20 && 
-          context.miscEquipmentSlots[miscSlotIndex] === null) {
-        // Place item in its stored slot position
-        context.miscEquipmentSlots[miscSlotIndex] = item;
-      }
-    });
-    
-    // Place remaining items (without stored positions) in first available slots
-    unequippedItems.forEach((item) => {
-      const miscSlotIndex = item.flags?.andragathima?.miscSlotIndex;
-      
-      if (miscSlotIndex === undefined || miscSlotIndex === null || 
-          context.miscEquipmentSlots[miscSlotIndex] !== item) {
-        // Find first available slot
-        for (let i = 0; i < 20; i++) {
-          if (context.miscEquipmentSlots[i] === null) {
-            context.miscEquipmentSlots[i] = item;
-            break;
-          }
-        }
-      }
-    });
+    context.miscEquipmentSlots = this._getMiscEquipmentSlots();
   }
 
   /**
@@ -673,29 +648,7 @@ export class AndragathimaActorSheet extends ActorSheet {
    * Get localized damage type name
    */
   _getLocalizedDamageType(damageType) {
-    const damageTypeMap = {
-      'diatrisi': 'ANDRAGATHIMA.DamageDiatrisi',
-      'kroysi': 'ANDRAGATHIMA.DamageKroysi',
-      'tomi': 'ANDRAGATHIMA.DamageTomi',
-      'diatrisi_kroysi': 'ANDRAGATHIMA.DamageDiatrisiKroysi',
-      'diatrisi_tomi': 'ANDRAGATHIMA.DamageDiatrisiTomi',
-      'kroysi_tomi': 'ANDRAGATHIMA.DamageKroysiTomi',
-      'diatrisi_kroysi_tomi': 'ANDRAGATHIMA.DamageDiatrisiKroysiTomi',
-      'keravnos': 'ANDRAGATHIMA.DamageKeravnos',
-      'oxy': 'ANDRAGATHIMA.DamageOxy',
-      'fotia': 'ANDRAGATHIMA.DamageFotia',
-      'psyxos': 'ANDRAGATHIMA.DamagePsyxos',
-      'magiki': 'ANDRAGATHIMA.DamageMagiki',
-      'synthlipsi': 'ANDRAGATHIMA.DamageSynthlipsi'
-    };
-    
-    const localizationKey = damageTypeMap[damageType];
-    if (localizationKey) {
-      return game.i18n.localize(localizationKey);
-    }
-    
-    // Fallback to the original damage type if no mapping found
-    return damageType;
+    return localizeDamageType(damageType);
   }
 
   /**
@@ -788,6 +741,10 @@ export class AndragathimaActorSheet extends ActorSheet {
   /** @override */
   activateListeners(html) {
     super.activateListeners(html);
+
+    // Ένα render δεν στέλνει mouseleave στα στοιχεία που μόλις αντικαταστάθηκαν,
+    // οπότε καθαρίζουμε ό,τι έμεινε κρεμασμένο από το προηγούμενο.
+    this._hideTooltip();
 
     // Setup instant tooltips
     this._setupInstantTooltips(html);
@@ -956,6 +913,9 @@ export class AndragathimaActorSheet extends ActorSheet {
 
     // Handle delete buttons for misc equipment items only
     html.find('.misc-equipment-grid .misc-equipment-slot .item-delete').click(this._onItemDelete.bind(this));
+
+    // Κάδος ανακύκλωσης: ό,τι σβήστηκε με το ✕ μπορεί να γυρίσει πίσω
+    html.find('.misc-recycle-bin').click(this._onOpenRecycleBin.bind(this));
     
     // For containers, handle the visible remove button
     if (this.actor.type === 'container') {
@@ -1250,6 +1210,11 @@ export class AndragathimaActorSheet extends ActorSheet {
    * Roll Grapple
    */
   async _rollGrapple() {
+    // Ατρωσία (*): πετυχαίνει πάντα, δεν ρίχνουμε ζάρι
+    if (this.actor.system.combat?.pali?.isInvulnerable) {
+      return this._postInvulnerableRoll(game.i18n.localize('ANDRAGATHIMA.GrappleDiceLabel'));
+    }
+
     const statusMods = this.actor._getStatusModifiers?.();
     const paliStatusMod = statusMods?.combat?.pali ?? 0;
     const modifier = (this.actor.system.combat.pali.value || 0) + paliStatusMod;
@@ -2736,6 +2701,15 @@ export class AndragathimaActorSheet extends ActorSheet {
 
 
   /**
+   * Άνοιξε τον κάδο ανακύκλωσης του actor.
+   */
+  _onOpenRecycleBin(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    RecycleBinApplication.open(this.actor);
+  }
+
+  /**
    * Handle item delete button clicks
    */
   async _onItemDelete(event) {
@@ -2759,8 +2733,15 @@ export class AndragathimaActorSheet extends ActorSheet {
     });
     
     if (confirmed) {
+      // Πρώτα στον κάδο, μετά διαγραφή: αν η σειρά ήταν ανάποδη, ένα σφάλμα στο
+      // γράψιμο του flag θα άφηνε το αντικείμενο χαμένο χωρίς αντίγραφο.
+      const recycled = await recycleItem(item);
+      const name = item.name;
       await item.delete();
-      ui.notifications.info(game.i18n.format("ANDRAGATHIMA.ItemDeleted", {name: item.name}));
+      ui.notifications.info(game.i18n.format(
+        recycled ? "ANDRAGATHIMA.ItemRecycled" : "ANDRAGATHIMA.ItemDeleted",
+        {name}
+      ));
     }
   }
 
@@ -2820,8 +2801,14 @@ export class AndragathimaActorSheet extends ActorSheet {
    * Get current misc equipment slots for drag & drop logic
    */
   _getMiscEquipmentSlots() {
-    const slots = new Array(20).fill(null);
-    
+    const slots = [];
+
+    /** Γράψε στη θέση i, μεγαλώνοντας τον πίνακα όσο χρειαστεί. */
+    const place = (i, item) => {
+      while (slots.length <= i) slots.push(null);
+      slots[i] = item;
+    };
+
     // For containers, all items go into misc slots
     let unequippedItems;
     if (this.actor.type === 'container') {
@@ -2859,34 +2846,40 @@ export class AndragathimaActorSheet extends ActorSheet {
       });
     }
     
-    // Place items in misc slots based on their stored misc slot index
-    unequippedItems.forEach((item) => {
-      const miscSlotIndex = item.flags?.andragathima?.miscSlotIndex;
-      
-      if (miscSlotIndex !== undefined && miscSlotIndex !== null && 
-          miscSlotIndex >= 0 && miscSlotIndex < 20 && 
-          slots[miscSlotIndex] === null) {
-        // Place item in its stored slot position
-        slots[miscSlotIndex] = item;
+    // Πρώτα όσα θυμούνται τη θέση τους
+    for (const item of unequippedItems) {
+      const idx = item.flags?.andragathima?.miscSlotIndex;
+      if (Number.isInteger(idx) && idx >= 0 && idx < AndragathimaActorSheet.MISC_MAX_SLOTS
+          && (slots[idx] ?? null) === null) {
+        place(idx, item);
       }
-    });
-    
-    // Place remaining items (without stored positions) in first available slots
-    unequippedItems.forEach((item) => {
-      const miscSlotIndex = item.flags?.andragathima?.miscSlotIndex;
-      
-      if (miscSlotIndex === undefined || miscSlotIndex === null || 
-          slots[miscSlotIndex] !== item) {
-        // Find first available slot
-        for (let i = 0; i < 20; i++) {
-          if (slots[i] === null) {
-            slots[i] = item;
-            break;
-          }
-        }
-      }
-    });
-    
+    }
+
+    // Μετά τα υπόλοιπα, στην πρώτη ελεύθερη θέση — και αν δεν υπάρχει, σε νέα
+    // θέση στο τέλος. Παλιότερα ο βρόχος σταματούσε στο 20 και όσα αντικείμενα
+    // περίσσευαν δεν εμφανίζονταν πουθενά: ήταν πάνω στον χαρακτήρα, μετρούσαν
+    // στο βάρος, αλλά ο παίκτης δεν τα έβλεπε ούτε μπορούσε να τα πιάσει.
+    for (const item of unequippedItems) {
+      if (slots.includes(item)) continue;
+      let i = slots.indexOf(null);
+      if (i === -1) i = slots.length;
+      place(i, item);
+    }
+
+    // Στρογγυλοποίηση σε γεμάτες γραμμές των 5, με τουλάχιστον μία ελεύθερη
+    // θέση στο τέλος ώστε να υπάρχει πάντα πού να αφήσεις κάτι, και ποτέ
+    // λιγότερες από τις 20 βασικές. Όσο αδειάζει, οι έξτρα γραμμές φεύγουν
+    // μόνες τους, γιατί το μήκος προκύπτει κάθε φορά από το τελευταίο γεμάτο.
+    const cols = AndragathimaActorSheet.MISC_SLOT_COLUMNS;
+    let lastUsed = -1;
+    for (let i = 0; i < slots.length; i++) if (slots[i]) lastUsed = i;
+    const length = Math.max(
+      AndragathimaActorSheet.MISC_MIN_SLOTS,
+      Math.ceil((lastUsed + 2) / cols) * cols
+    );
+    while (slots.length < length) slots.push(null);
+    slots.length = Math.max(length, lastUsed + 1);
+
     return slots;
   }
 
@@ -2934,7 +2927,7 @@ export class AndragathimaActorSheet extends ActorSheet {
     // Remove any existing tooltip
     this._hideTooltip();
     
-    const tooltip = $(`<div class="andragathima-rich-tooltip">${content.replace(/\n/g, '<br>')}</div>`);
+    const tooltip = $(`<div class="andragathima-rich-tooltip andragathima-sheet-tooltip">${content.replace(/\n/g, '<br>')}</div>`);
     $('body').append(tooltip);
     
     const rect = element.getBoundingClientRect();
@@ -2961,7 +2954,7 @@ export class AndragathimaActorSheet extends ActorSheet {
    * Hide custom tooltip
    */
   _hideTooltip() {
-    $('.andragathima-rich-tooltip').remove();
+    $('.andragathima-sheet-tooltip').remove();
   }
 
   /**
@@ -3624,8 +3617,13 @@ export class AndragathimaActorSheet extends ActorSheet {
     });
     
     if (confirmed) {
+      const recycled = await recycleItem(item);
+      const name = item.name;
       await item.delete();
-      ui.notifications.info(game.i18n.format("ANDRAGATHIMA.SpellDeleted", {name: item.name}));
+      ui.notifications.info(game.i18n.format(
+        recycled ? "ANDRAGATHIMA.ItemRecycled" : "ANDRAGATHIMA.SpellDeleted",
+        {name}
+      ));
     }
   }
 
@@ -4325,11 +4323,12 @@ export class AndragathimaActorSheet extends ActorSheet {
       }
     }
     
-    // Add experience from skills (1 point per level)
+    // Add experience from skills (1 point per level by default; some NPC skills
+    // cost more, and a couple give points back - βλ. "cost" στο template.json)
     for (let [key, skill] of Object.entries(system.skills)) {
       if (key === 'aspides') continue;
       if (skill.hasSkill && skill.level > 0) {
-        totalExp += skill.level;
+        totalExp += skill.level * (skill.cost ?? 1);
       }
     }
 
@@ -4901,6 +4900,34 @@ export class AndragathimaActorSheet extends ActorSheet {
     return this.actor.rollAbilityCheck(ability);
   }
 
+  /**
+   * Μήνυμα «Πετυχαίνει πάντα» για ό,τι έχει ατρωσία (*), με την ίδια μορφή
+   * που χρησιμοποιούν ήδη οι ζαριές αποφυγής και οι αντιστάσεις.
+   */
+  async _postInvulnerableRoll(flavor) {
+    const messageContent = `
+      <div class="andragathima-roll">
+        <div class="dice-result">
+          <div class="dice-formula">
+            <span class="invulnerable-result">*</span>
+          </div>
+          <div class="dice-tooltip">
+            <div class="dice-total">${game.i18n.localize('ANDRAGATHIMA.AlwaysSucceeds')}</div>
+          </div>
+        </div>
+      </div>`;
+
+    await ChatMessage.create({
+      user: game.user.id,
+      speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+      content: messageContent,
+      flavor,
+      type: CONST.CHAT_MESSAGE_TYPES.ROLL
+    });
+
+    return { result: "success", invulnerable: true };
+  }
+
   async _rollAbilityScore(dataset) {
     const ability = dataset.ability;
     const abilityData = this.actor.system.abilities[ability];
@@ -4913,6 +4940,12 @@ export class AndragathimaActorSheet extends ActorSheet {
       sof: game.i18n.localize('ANDRAGATHIMA.AbilitySofGenitive'),
       xar: game.i18n.localize('ANDRAGATHIMA.AbilityXarGenitive')
     };
+    // Ατρωσία (*): η δοκιμασία πετυχαίνει πάντα, δεν ρίχνουμε ζάρι
+    if (abilityData.isInvulnerable) {
+      return this._postInvulnerableRoll(
+        `${game.i18n.localize('ANDRAGATHIMA.Test')} ${abilityLabels[ability]}`);
+    }
+
     const statusMods = this.actor._getStatusModifiers?.();
     const globalBonus = statusMods?.combat?.globalBonus ?? 0;
     const luckBonus = statusMods?.combat?.luckBonus ?? 0;
@@ -4969,8 +5002,14 @@ export class AndragathimaActorSheet extends ActorSheet {
       sof: game.i18n.localize('ANDRAGATHIMA.AbilitySofGenitive'),
       xar: game.i18n.localize('ANDRAGATHIMA.AbilityXarGenitive')
     };
-    const modifier = abilityData.mod ?? 0;
     const label = `${game.i18n.localize('ANDRAGATHIMA.EffectSheetCoefficient')} ${abilityLabels[ability]}`;
+
+    // Ατρωσία (*): και ο συντελεστής πετυχαίνει πάντα
+    if (abilityData.isInvulnerable) {
+      return this._postInvulnerableRoll(label);
+    }
+
+    const modifier = abilityData.mod ?? 0;
     return AndragathimaRoll.basicRoll({ label, modifier, targetNumber: 11, actor: this.actor });
   }
 
@@ -4987,29 +5026,10 @@ export class AndragathimaActorSheet extends ActorSheet {
    * Prepare Container type specific data
    */
   _prepareContainerData(context) {
-    // Use the standard misc equipment slots method that respects miscSlotIndex flags
+    // Use the standard misc equipment slots method that respects miscSlotIndex flags.
+    // Το template διαβάζει κατευθείαν αυτά τα documents, ώστε να παίρνουν και αυτά
+    // τα tooltips από το _prepareEquipmentTooltips, όπως στο character/npc sheet.
     context.miscEquipmentSlots = this._getMiscEquipmentSlots();
-    
-    // Create enriched items for template display
-    const enrichedItems = context.miscEquipmentSlots.map(item => {
-      if (item) {
-        return this._enrichMiscItem(item);
-      }
-      return null;
-    });
-    
-    // Store in system.miscellaneous.items for template compatibility  
-    context.system.miscellaneous = {
-      items: enrichedItems
-    };
-  }
-
-  /**
-   * Enrich item with additional display data for container
-   */
-  _enrichMiscItem(item) {
-    const enriched = item.toObject();
-    return enriched;
   }
 
   /**

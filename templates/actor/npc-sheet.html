@@ -49,37 +49,37 @@
             <div class="ability-item" data-ability="dyn">
               <span class="ability-name">{{localize 'ANDRAGATHIMA.AbilityDyn'}}</span>
               <span class="ability-score rollable {{statusModifierClass system.abilities.dyn.statusMod}}" data-roll-type="ability-score" data-ability="dyn">{{system.abilities.dyn.displayValue}}</span>
-              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="dyn">({{formatNumber system.abilities.dyn.mod sign=true}})</span>
+              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="dyn">({{#if system.abilities.dyn.modDisplay}}{{system.abilities.dyn.modDisplay}}{{else}}{{formatNumber system.abilities.dyn.mod sign=true}}{{/if}})</span>
             </div>
 
             <div class="ability-item" data-ability="epi">
               <span class="ability-name">{{localize 'ANDRAGATHIMA.AbilityEpi'}}</span>
               <span class="ability-score rollable {{statusModifierClass system.abilities.epi.statusMod}}" data-roll-type="ability-score" data-ability="epi">{{system.abilities.epi.displayValue}}</span>
-              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="epi">({{formatNumber system.abilities.epi.mod sign=true}})</span>
+              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="epi">({{#if system.abilities.epi.modDisplay}}{{system.abilities.epi.modDisplay}}{{else}}{{formatNumber system.abilities.epi.mod sign=true}}{{/if}})</span>
             </div>
 
             <div class="ability-item" data-ability="kra">
               <span class="ability-name">{{localize 'ANDRAGATHIMA.AbilityKra'}}</span>
               <span class="ability-score rollable {{statusModifierClass system.abilities.kra.statusMod}}" data-roll-type="ability-score" data-ability="kra">{{system.abilities.kra.displayValue}}</span>
-              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="kra">({{formatNumber system.abilities.kra.mod sign=true}})</span>
+              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="kra">({{#if system.abilities.kra.modDisplay}}{{system.abilities.kra.modDisplay}}{{else}}{{formatNumber system.abilities.kra.mod sign=true}}{{/if}})</span>
             </div>
 
             <div class="ability-item" data-ability="eyf">
               <span class="ability-name">{{localize 'ANDRAGATHIMA.AbilityEyf'}}</span>
               <span class="ability-score rollable {{statusModifierClass system.abilities.eyf.statusMod}}" data-roll-type="ability-score" data-ability="eyf">{{system.abilities.eyf.displayValue}}</span>
-              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="eyf">({{formatNumber system.abilities.eyf.mod sign=true}})</span>
+              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="eyf">({{#if system.abilities.eyf.modDisplay}}{{system.abilities.eyf.modDisplay}}{{else}}{{formatNumber system.abilities.eyf.mod sign=true}}{{/if}})</span>
             </div>
 
             <div class="ability-item" data-ability="sof">
               <span class="ability-name">{{localize 'ANDRAGATHIMA.AbilitySof'}}</span>
               <span class="ability-score rollable {{statusModifierClass system.abilities.sof.statusMod}}" data-roll-type="ability-score" data-ability="sof">{{system.abilities.sof.displayValue}}</span>
-              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="sof">({{formatNumber system.abilities.sof.mod sign=true}})</span>
+              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="sof">({{#if system.abilities.sof.modDisplay}}{{system.abilities.sof.modDisplay}}{{else}}{{formatNumber system.abilities.sof.mod sign=true}}{{/if}})</span>
             </div>
 
             <div class="ability-item" data-ability="xar">
               <span class="ability-name">{{localize 'ANDRAGATHIMA.AbilityXar'}}</span>
               <span class="ability-score rollable {{statusModifierClass system.abilities.xar.statusMod}}" data-roll-type="ability-score" data-ability="xar">{{system.abilities.xar.displayValue}}</span>
-              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="xar">({{formatNumber system.abilities.xar.mod sign=true}})</span>
+              <span class="ability-mod rollable" data-roll-type="ability-mod" data-ability="xar">({{#if system.abilities.xar.modDisplay}}{{system.abilities.xar.modDisplay}}{{else}}{{formatNumber system.abilities.xar.mod sign=true}}{{/if}})</span>
             </div>
             
             {{!-- Διαχωριστική Γραμμή --}}
@@ -315,7 +315,11 @@
 
           {{!-- Ποικίλα Αντικείμενα Slots --}}
           <div class="misc-equipment-slots-section">
-            <h2>{{localize 'ANDRAGATHIMA.MiscellaneousItems'}}</h2>
+            <h2>{{localize 'ANDRAGATHIMA.MiscellaneousItems'}}
+              <a class="misc-recycle-bin" title="{{localize 'ANDRAGATHIMA.RecycleBinOpen'}}">
+                <i class="fas fa-trash-can-arrow-up"></i>{{#if recycleBinCount}}<span class="recycle-bin-count">{{recycleBinCount}}</span>{{/if}}
+              </a>
+            </h2>
             <div class="misc-equipment-grid">
               {{#each miscEquipmentSlots}}
                 <div class="misc-equipment-slot" data-slot-index="{{@index}}">

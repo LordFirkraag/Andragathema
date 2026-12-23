@@ -2,6 +2,8 @@
  * ΑΝΔΡΑΓΑΘΗΜΑ System Configuration
  */
 
+import { RESISTED_DAMAGE_TYPES } from "./damage-types.mjs";
+
 export const ANDRAGATHIMA = {};
 
 /**
@@ -46,21 +48,7 @@ ANDRAGATHIMA.saveAbbreviations = {
  * Damage Types
  * @type {Object}
  */
-ANDRAGATHIMA.damageTypes = {
-  "diatrisi": "ANDRAGATHIMA.DamageDiatrisi",
-  "kroysi": "ANDRAGATHIMA.DamageKroysi",
-  "tomi": "ANDRAGATHIMA.DamageTomi",
-  "diatrisi_kroysi": "ANDRAGATHIMA.DamageDiatrisiKroysi",
-  "diatrisi_tomi": "ANDRAGATHIMA.DamageDiatrisiTomi",
-  "kroysi_tomi": "ANDRAGATHIMA.DamageKroysiTomi",
-  "diatrisi_kroysi_tomi": "ANDRAGATHIMA.DamageDiatrisiKroysiTomi",
-  "keravnos": "ANDRAGATHIMA.DamageKeravnos",
-  "oxy": "ANDRAGATHIMA.DamageOxy",
-  "fotia": "ANDRAGATHIMA.DamageFotia",
-  "psyxos": "ANDRAGATHIMA.DamagePsyxos",
-  "magiki": "ANDRAGATHIMA.DamageMagiki",
-  "synthlipsi": "ANDRAGATHIMA.DamageSynthlipsi"
-};
+ANDRAGATHIMA.damageTypes = RESISTED_DAMAGE_TYPES;
 
 /**
  * Character Races/Γένη

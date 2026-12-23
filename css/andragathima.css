@@ -4687,3 +4687,147 @@ body .tooltip {
 .andragathima.sheet.item .item-effects-section > .effects-grid:first-child {
   margin-top: 0;
 }
+
+/* -------------------------------------------- */
+/*  Κάδος ανακύκλωσης                            */
+/* -------------------------------------------- */
+
+/* Το κουμπί δίπλα στον τίτλο «Ποικίλα αντικείμενα» */
+.andragathima .misc-equipment-slots-section h2 .misc-recycle-bin,
+.andragathima .container-toolbar .misc-recycle-bin {
+  float: right;
+  position: relative;
+  color: var(--andragathima-title);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.65;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.andragathima .misc-recycle-bin:hover {
+  opacity: 1;
+  text-shadow: 0 0 6px var(--andragathima-title);
+}
+
+.andragathima .recycle-bin-count {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--andragathima-title);
+  color: #fff;
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 13px;
+  text-align: center;
+}
+
+.andragathima .container-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 6px 0 0;
+  min-height: 16px;
+}
+
+/* Το παράθυρο */
+.andragathima.recycle-bin .recycle-bin-window {
+  height: 100%;
+  gap: 6px;
+}
+
+.andragathima.recycle-bin .recycle-bin-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.andragathima.recycle-bin .recycle-bin-hint {
+  flex: 1;
+  margin: 0;
+  font-size: 11px;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+.andragathima.recycle-bin .recycle-bin-empty {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.andragathima.recycle-bin .recycle-bin-list {
+  flex: 1;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.andragathima.recycle-bin .recycle-bin-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(153, 101, 39, 0.3);
+}
+
+.andragathima.recycle-bin .recycle-bin-entry:hover {
+  background: rgba(153, 101, 39, 0.12);
+}
+
+.andragathima.recycle-bin .recycle-bin-img {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  object-fit: scale-down;
+  border: none;
+}
+
+.andragathima.recycle-bin .recycle-bin-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.andragathima.recycle-bin .recycle-bin-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.andragathima.recycle-bin .recycle-bin-qty {
+  opacity: 0.75;
+}
+
+.andragathima.recycle-bin .recycle-bin-meta {
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+.andragathima.recycle-bin .recycle-bin-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.andragathima.recycle-bin .recycle-bin-actions button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  line-height: 22px;
+  flex: 0 0 auto;
+}
+
+.andragathima.recycle-bin .recycle-bin-empty-note {
+  padding: 12px 6px;
+  font-style: italic;
+  opacity: 0.7;
+  text-align: center;
+}

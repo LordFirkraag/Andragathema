@@ -1,0 +1,34 @@
+<div class="recycle-bin-window flexcol">
+
+  <header class="recycle-bin-header">
+    <p class="recycle-bin-hint">{{localize 'ANDRAGATHIMA.RecycleBinHint'}}</p>
+    {{#unless isEmpty}}
+      <button type="button" class="recycle-bin-empty" data-action="empty">
+        {{localize 'ANDRAGATHIMA.RecycleBinEmpty'}}
+      </button>
+    {{/unless}}
+  </header>
+
+  <ol class="recycle-bin-list">
+    {{#each entries}}
+      <li class="recycle-bin-entry" data-entry-id="{{this.id}}" data-entry-name="{{this.name}}">
+        <img class="recycle-bin-img" src="{{this.img}}" alt="{{this.name}}">
+        <div class="recycle-bin-info">
+          <span class="recycle-bin-name">
+            {{this.name}}{{#if this.showQuantity}} <span class="recycle-bin-qty">×{{this.quantity}}</span>{{/if}}
+          </span>
+          <span class="recycle-bin-meta">{{this.when}}{{#if this.deletedBy}} · {{this.deletedBy}}{{/if}}</span>
+        </div>
+        {{#if @root.isOwner}}
+          <div class="recycle-bin-actions">
+            <button type="button" data-action="restore" title="{{localize 'ANDRAGATHIMA.RecycleBinRestore'}}">↩</button>
+            <button type="button" data-action="purge" title="{{localize 'ANDRAGATHIMA.RecycleBinPurge'}}">✕</button>
+          </div>
+        {{/if}}
+      </li>
+    {{else}}
+      <li class="recycle-bin-empty-note">{{localize 'ANDRAGATHIMA.RecycleBinIsEmpty'}}</li>
+    {{/each}}
+  </ol>
+
+</div>

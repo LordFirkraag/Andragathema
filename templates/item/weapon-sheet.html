@@ -55,13 +55,9 @@
               <td><label>{{localize 'ANDRAGATHIMA.DamageType'}}:</label></td>
               <td>
                 <select name="system.damageType">
-                  <option value="diatrisi" {{#if (eq system.damageType "diatrisi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageDiatrisi'}}</option>
-                  <option value="kroysi" {{#if (eq system.damageType "kroysi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageKroysi'}}</option>
-                  <option value="tomi" {{#if (eq system.damageType "tomi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageTomi'}}</option>
-                  <option value="diatrisi_kroysi" {{#if (eq system.damageType "diatrisi_kroysi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageDiatrisiKroysi'}}</option>
-                  <option value="diatrisi_tomi" {{#if (eq system.damageType "diatrisi_tomi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageDiatrisiTomi'}}</option>
-                  <option value="kroysi_tomi" {{#if (eq system.damageType "kroysi_tomi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageKroysiTomi'}}</option>
-                  <option value="diatrisi_kroysi_tomi" {{#if (eq system.damageType "diatrisi_kroysi_tomi")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.DamageDiatrisiKroysiTomi'}}</option>
+                  {{#each weaponDamageTypes as |label key|}}
+                  <option value="{{key}}" {{#if (eq ../system.damageType key)}}selected{{/if}}>{{localize label}}</option>
+                  {{/each}}
                 </select>
               </td>
               <td></td>

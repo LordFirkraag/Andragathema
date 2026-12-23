@@ -1,8 +1,10 @@
+import { SheetStateMixin } from "../helpers/sheet-state.mjs";
+
 /**
  * Custom Active Effect sheet for ΑΝΔΡΑΓΑΘΗΜΑ
  * @extends {FormApplication}
  */
-export class AndragathimaActiveEffectSheet extends FormApplication {
+export class AndragathimaActiveEffectSheet extends SheetStateMixin(FormApplication) {
 
   /** @override */
   static get defaultOptions() {
@@ -12,7 +14,10 @@ export class AndragathimaActiveEffectSheet extends FormApplication {
       height: 600,
       resizable: true,
       closeOnSubmit: false,
-      submitOnChange: true
+      submitOnChange: true,
+      // Οι containers που κυλούν: χωρίς αυτά το Foundry ξεχνά τη θέση κύλισης
+      // σε κάθε ξαναζωγράφισμα (και υπάρχει ένα σε κάθε αυτόματη αποθήκευση).
+      scrollY: [".sheet-body", ".effects-list"]
     });
   }
 

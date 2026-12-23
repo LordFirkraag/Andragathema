@@ -1,10 +1,13 @@
+import { WEAPON_DAMAGE_TYPES } from "../helpers/damage-types.mjs";
+
 import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
+import { SheetStateMixin } from "../helpers/sheet-state.mjs";
 
 /**
  * Extend the basic ItemSheet for ΑΝΔΡΑΓΑΘΗΜΑ
  * @extends {ItemSheet}
  */
-export class AndragathimaItemSheet extends ItemSheet {
+export class AndragathimaItemSheet extends SheetStateMixin(ItemSheet) {
 
   /** @override */
   static get defaultOptions() {
@@ -12,7 +15,10 @@ export class AndragathimaItemSheet extends ItemSheet {
       classes: ["andragathima", "sheet", "item"],
       width: 520,
       height: 480,
-      tabs: [{ navSelector: ".sheet-tabs", contentSelector: ".sheet-body", initial: "description" }]
+      tabs: [{ navSelector: ".sheet-tabs", contentSelector: ".sheet-body", initial: "description" }],
+      // Οι containers που κυλούν: χωρίς αυτά το Foundry ξεχνά τη θέση κύλισης
+      // σε κάθε ξαναζωγράφισμα (και υπάρχει ένα σε κάθε αυτόματη αποθήκευση).
+      scrollY: [".sheet-body", ".sheet-body .tab"]
     });
   }
 
@@ -107,6 +113,7 @@ export class AndragathimaItemSheet extends ItemSheet {
         // Weapon type choices
         context.weaponTypes = CONFIG.ANDRAGATHIMA.weaponTypes;
         context.damageTypes = CONFIG.ANDRAGATHIMA.damageTypes;
+        context.weaponDamageTypes = WEAPON_DAMAGE_TYPES;
         context.weaponProperties = CONFIG.ANDRAGATHIMA.weaponProperties;
         break;
         
@@ -165,6 +172,9 @@ export class AndragathimaItemSheet extends ItemSheet {
   /** @override */
   activateListeners(html) {
     super.activateListeners(html);
+
+    // Ένα render δεν στέλνει mouseleave στα στοιχεία που μόλις αντικαταστάθηκαν.
+    this._hideTooltip();
 
     // Setup instant tooltips
     this._setupInstantTooltips(html);
@@ -519,6 +529,8 @@ export class AndragathimaItemSheet extends ItemSheet {
 
   /** @override */
   async close(options) {
+    // Το κλείσιμο δεν στέλνει mouseleave, οπότε το tooltip θα έμενε στην οθόνη.
+    this._hideTooltip();
     this._descriptionResizeObserver?.disconnect();
     this._descriptionResizeObserver = null;
     return super.close(options);
@@ -691,7 +703,7 @@ export class AndragathimaItemSheet extends ItemSheet {
     // Remove any existing tooltip
     this._hideTooltip();
     
-    const tooltip = $(`<div class="andragathima-rich-tooltip">${content.replace(/\n/g, '<br>')}</div>`);
+    const tooltip = $(`<div class="andragathima-rich-tooltip andragathima-sheet-tooltip">${content.replace(/\n/g, '<br>')}</div>`);
     $('body').append(tooltip);
     
     const rect = element.getBoundingClientRect();
@@ -718,7 +730,7 @@ export class AndragathimaItemSheet extends ItemSheet {
    * Hide custom tooltip
    */
   _hideTooltip() {
-    $('.andragathima-rich-tooltip').remove();
+    $('.andragathima-sheet-tooltip').remove();
   }
 
 }

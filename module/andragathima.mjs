@@ -14,6 +14,10 @@ import { AndragathimaActiveEffectSheet } from "./sheets/effect-sheet.mjs";
 // Import helper/utility classes and constants
 import { ANDRAGATHIMA } from "./helpers/config.mjs";
 import { combineEffectBonus, getWeaponEffectBonuses } from "./helpers/stacking.mjs";
+import { localizeDamageType } from "./helpers/damage-types.mjs";
+import { soundApi } from "./helpers/sound-overlay.mjs";
+import { registerSoundTool, soundToolApi } from "./helpers/sound-tool.mjs";
+import { invalidateSoundWalls } from "./helpers/sound-propagation.mjs";
 
 /* -------------------------------------------- */
 /*  Init Hook                                   */
@@ -22,6 +26,10 @@ import { combineEffectBonus, getWeaponEffectBonuses } from "./helpers/stacking.m
 Hooks.once('init', async function() {
   console.log(`Initializing ΑΝΔΡΑΓΑΘΗΜΑ Game System`);
 
+  // Το εργαλείο ήχου: κουμπιά στη μπάρα, ακρόαση καμβά, αυτόματη ανανέωση.
+  // Στο init, γιατί το v13 στήνει τη μπάρα πριν από το ready.
+  registerSoundTool();
+
   // Add utility classes to the global game object so they're more easily
   // accessible in global contexts.
   game.andragathima = {
@@ -29,6 +37,11 @@ Hooks.once('init', async function() {
     AndragathimaItem,
     rollItemMacro,
     updateTokenStatusEffects,
+    // Το δίνουμε προς τα έξω ώστε το border-width να ζωγραφίζει τον κύκλο του
+    // πάνω στην ίδια γεωμετρία με τα δικά μας overlays, αντί να την ξαναμαντεύει.
+    tokenDrawnBox: _tokenDrawnBox,
+    // Διάδοση ήχου: εργαλείο στη μπάρα των templates, βλ. sound-tool.mjs
+    sound: { ...soundApi, ...soundToolApi },
     config: ANDRAGATHIMA
   };
 
@@ -386,6 +399,17 @@ Hooks.once("ready", async function() {
     }
   }
 
+  // Η Υπέρυθρη και η Θερμική όραση δίνουν darkvision στο token του NPC
+  Hooks.on("updateActor", (actor, changed) => {
+    if (actor.type !== "npc") return;
+    const touched = Object.keys(VISION_SKILLS).some(key =>
+      foundry.utils.getProperty(changed, `system.skills.${key}`) !== undefined);
+    if (!touched) return;
+    // Μία φορά μόνο, από τον ενεργό GM, αλλιώς γράφουν όλοι οι clients το ίδιο
+    if (!game.users?.activeGM?.isSelf) return;
+    _syncSpecialVision(actor);
+  });
+
   // Ensure new NPC actors always show condition icons to all players
   Hooks.on("preCreateActor", (actor, data) => {
     if (data.type === "npc") {
@@ -414,6 +438,10 @@ Hooks.once("ready", async function() {
   
   // Also register for canvas pan/zoom events to hide tooltips  
   Hooks.on("canvasPan", hideTokenTooltip);
+
+  // Το zoom αλλάζει το πάχος του περιγράμματος· τα δικά μας πρέπει να το
+  // ακολουθήσουν, αλλιώς ξεπροβάλλει από κάτω τους.
+  Hooks.on("canvasPan", _refreshStrokesForBorderBand);
   Hooks.on("canvasZoom", hideTokenTooltip);
   
   // Override Token hover methods for direct integration
@@ -523,80 +551,117 @@ Hooks.once("ready", async function() {
     }
   });
 
-  // Store pending individual movements
-  let pendingIndividualMoves = new Map();
-  let isProcessingGroupMove = false;
+  /* ------------------------------------------ */
+  /*  Ομαδική μετακίνηση → ατομικές μετακινήσεις */
+  /* ------------------------------------------ */
+  // Κάθε token κινείται με τη δική του ταχύτητα. Το Foundry όμως στέλνει μια
+  // ομαδική μετακίνηση σαν μία παρτίδα με κοινή animation, οπότε την ακυρώνουμε
+  // και την ξαναεκδίδουμε σπασμένη σε μία ενημέρωση ανά token.
 
-  // Intercept group movements and convert to individual movements
-  Hooks.on("preUpdateToken", (tokenDoc, change, options) => {
-    if ((change.x !== undefined || change.y !== undefined) && tokenDoc.actor) {
-      const actor = tokenDoc.actor;
+  const pendingIndividualMoves = new Map();   // tokenId → { tokenDoc, change, movementSpeed }
+  let pendingMoveFlush = null;                // id του timer που θα τις εκδώσει
+  const recentReissues = new Map();           // tokenId → { t, x, y } της τελευταίας έκδοσης
+  const REISSUE_GRACE_MS = 1000;
 
-      // For note and container actors, always use minimum speed
-      let movementSpeed;
-      if (actor.type === 'note' || actor.type === 'container') {
-        movementSpeed = 0.5;
-      } else {
-        const actorSpeed = actor?.system?.combat?.speed?.value;
-        const actorSpeedValue = actorSpeed !== undefined ? actorSpeed : 9;
-        movementSpeed = Math.max(0.5, actorSpeedValue / 3);
-      }
+  /** Η ταχύτητα κίνησης σε τετράγωνα/δευτερόλεπτο για έναν actor. */
+  function _actorMovementSpeed(actor) {
+    // Οι σημειώσεις και τα κιβώτια δεν «περπατούν»: πάντα στο ελάχιστο.
+    if (actor.type === 'note' || actor.type === 'container') return 0.5;
+    const actorSpeed = actor?.system?.combat?.speed?.value;
+    const actorSpeedValue = actorSpeed !== undefined ? actorSpeed : 9;
+    return Math.max(0.5, actorSpeedValue / 3);
+  }
 
-      // Check if this is part of a group move by seeing if multiple tokens are being updated
-      if (!isProcessingGroupMove && canvas.tokens.controlled.length > 1) {
-        // This is a group move - store for individual processing
-        pendingIndividualMoves.set(tokenDoc.id, {
-          tokenDoc,
-          change,
-          options,
-          movementSpeed,
-          actorName: actor.name
-        });
+  /**
+   * Μπες στην ουρά των ατομικών μετακινήσεων.
+   *
+   * Όλα τα preUpdateToken μιας ομαδικής μετακίνησης φτάνουν στο ίδιο tick, άρα
+   * ένα timer που ξεκινά από το πρώτο τα μαζεύει όλα. Παλιότερα η ουρά άδειαζε
+   * μόνο όταν `pendingIndividualMoves.size === canvas.tokens.controlled.length`,
+   * και αυτό ήταν το bug: αν έστω ένα από τα επιλεγμένα tokens δεν έστελνε
+   * ενημέρωση (τοίχος, κλείδωμα, token χωρίς actor), το πλήθος δεν συνέπιπτε
+   * ποτέ, οι εγγραφές έμεναν για πάντα στον χάρτη και κάθε επόμενη ομαδική
+   * μετακίνηση ακυρωνόταν (`return false`) χωρίς να ξαναεκδοθεί — μέχρι το
+   * επόμενο F5 τα tokens μετακινούνταν μόνο ένα-ένα.
+   */
+  function queueIndividualMove(tokenDoc, change, movementSpeed) {
+    pendingIndividualMoves.set(tokenDoc.id, {
+      tokenDoc,
+      change: foundry.utils.deepClone(change),
+      movementSpeed
+    });
+    if (pendingMoveFlush === null) pendingMoveFlush = setTimeout(flushIndividualMoves, 0);
+  }
 
-        // Cancel this update - we'll handle it individually
-        if (pendingIndividualMoves.size === canvas.tokens.controlled.length) {
-          // All tokens are queued, process them individually
-          setTimeout(() => {
-            isProcessingGroupMove = true;
-
-            for (const [tokenId, moveData] of pendingIndividualMoves) {
-              const { tokenDoc, change, movementSpeed, actorName } = moveData;
-
-              // Perform individual movement with custom speed
-              tokenDoc.update(change, {
-                animate: true,
-                animation: {
-                  movementSpeed: movementSpeed
-                }
-              });
-
-              // Debug: ui.notifications.info(`${actorName}: ${movementSpeed} grid/sec (individual move)`, {console: false});
-            }
-
-            // Clear pending moves
-            pendingIndividualMoves.clear();
-
-            setTimeout(() => {
-              isProcessingGroupMove = false;
-            }, 100);
-          }, 50);
-        }
-
-        // Cancel the original group update
-        return false;
-      } else if (!isProcessingGroupMove) {
-        // Single token move - apply speed normally
-        if (options.animate !== false) {
-          options.animate = true;
-          if (!options.animation) {
-            options.animation = {};
-          }
-          options.animation.movementSpeed = movementSpeed;
-        }
-
-        // Debug: ui.notifications.info(`${actor.name}: ${movementSpeed} grid/sec (single move)`, {console: false});
-      }
+  /**
+   * Μόλις ξαναστείλαμε μετακίνηση γι' αυτό το token;
+   *
+   * Δικλείδα: αν για οποιονδήποτε λόγο δεν φτάσει πίσω η σημαία
+   * andragathimaIndividualMove (άλλο module που ξαναγράφει τα options, αλλαγή
+   * του πυρήνα), η ενημέρωση που εκδώσαμε εμείς θα ξαναμπεί στην ουρά και θα
+   * ακυρωθεί ξανά, για πάντα. Εδώ την αφήνουμε να περάσει.
+   */
+  function wasJustReissued(tokenId, change) {
+    const now = performance.now();
+    for (const [id, rec] of recentReissues) {
+      if (now - rec.t > REISSUE_GRACE_MS) recentReissues.delete(id);
     }
+    const rec = recentReissues.get(tokenId);
+    // Ίδιος προορισμός σημαίνει «αυτή είναι η δική μας ενημέρωση που γύρισε».
+    // Διαφορετικός σημαίνει νέα εντολή του χρήστη, που πρέπει να σπάσει
+    // κανονικά — αλλιώς δύο γρήγορα διαδοχικά σύρσιμα θα έχαναν τις ταχύτητες.
+    return !!rec && rec.x === change.x && rec.y === change.y;
+  }
+
+  /** Έκδωσε ό,τι έχει μαζευτεί. Αδειάζει πάντα την ουρά, ό,τι κι αν γίνει. */
+  function flushIndividualMoves() {
+    pendingMoveFlush = null;
+    const moves = [...pendingIndividualMoves.values()];
+    pendingIndividualMoves.clear();
+
+    for (const { tokenDoc, change, movementSpeed } of moves) {
+      // Το token μπορεί να διαγράφηκε ή να άλλαξε σκηνή όσο περιμέναμε.
+      if (!tokenDoc.parent || tokenDoc.parent !== canvas.scene) continue;
+      recentReissues.set(tokenDoc.id, { t: performance.now(), x: change.x, y: change.y });
+      tokenDoc.update(change, {
+        animate: true,
+        animation: { movementSpeed },
+        andragathimaIndividualMove: true
+      }).catch(err => console.warn("ANDRAGATHIMA | Αποτυχία ατομικής μετακίνησης", err));
+    }
+  }
+
+  Hooks.on("preUpdateToken", (tokenDoc, change, options) => {
+    if ((change.x === undefined && change.y === undefined) || !tokenDoc.actor) return;
+
+    const movementSpeed = _actorMovementSpeed(tokenDoc.actor);
+    const applySpeed = () => {
+      if (options.animate === false) return;
+      options.animate = true;
+      if (!options.animation) options.animation = {};
+      if (options.animation.movementSpeed === undefined) {
+        options.animation.movementSpeed = movementSpeed;
+      }
+    };
+
+    // Ενημερώσεις ήδη ατομικές: αυτές που ξαναεκδίδουμε εδώ, και όσες στέλνει
+    // ανά token η μετακίνηση με δεξί κλικ. Θέλουν μόνο την ταχύτητά τους.
+    if (options.andragathimaIndividualMove) return applySpeed();
+
+    // Χωρίς animation (αναίρεση, ξεκόλλημα από τοίχο) δεν υπάρχει λόγος να
+    // σπάσει η παρτίδα· και το σπάσιμο θα έχανε το animate: false.
+    if (options.animate === false) return;
+
+    // Ομαδική μετακίνηση μόνο όταν κινείται όντως ένα από τα επιλεγμένα tokens:
+    // αλλιώς η ενημέρωση ενός άσχετου token (macro, άλλος παίκτης) έμπαινε κι
+    // αυτή στην ουρά.
+    const isControlled = !!canvas.tokens?.get(tokenDoc.id)?.controlled;
+    if (isControlled && canvas.tokens.controlled.length > 1 && !wasJustReissued(tokenDoc.id, change)) {
+      queueIndividualMove(tokenDoc, change, movementSpeed);
+      return false;   // ακύρωση της ομαδικής — την ξαναστέλνουμε σπασμένη
+    }
+
+    applySpeed();
   });
 
   // Insomnia fatigue tracking: fires whenever the GM advances world time
@@ -915,6 +980,69 @@ async function updateTokenStatusEffects(actor) {
 }
 
 /**
+ * Πόσο πλατιά είναι η ζώνη που πιάνει το περίγραμμα του token έξω από την άκρη του.
+ *
+ * Τα περιγράμματα του φόβου και του θανάτου υπάρχουν για να **σκεπάζουν** το
+ * περίγραμμα επιλογής. Όταν τα πάχη τους έγιναν αναλογικά με το token, σε μικρό
+ * πλέγμα κατέληξαν λεπτότερα από αυτό που έπρεπε να κρύψουν, και το περίγραμμα
+ * ξεπρόβαλλε από κάτω: το πάχος του είναι ρύθμιση σε απόλυτα pixel και δεν
+ * μικραίνει μαζί τους. Άρα το αναλογικό πάχος είναι ο **στόχος**, κι αυτή η ζώνη
+ * το **δάπεδο**.
+ *
+ * Το border-width ζωγραφίζει `lineStyle({width: thickness / 2, alignment: 1})`,
+ * δηλαδή όλη τη γραμμή απ' έξω: η ζώνη είναι thickness / 2. Με ενεργό το
+ * zoomScaling το πάχος μεγαλώνει όσο απομακρύνεσαι, ώστε να φαίνεται σταθερό
+ * στην οθόνη — οπότε και η ζώνη εξαρτάται από το zoom.
+ *
+ * Όταν το module ζωγραφίζει σχήμα κελιού αντί για κύκλο (ή λείπει εντελώς), το
+ * περίγραμμα δεν βρίσκεται στην ίδια ακτίνα με τα δικά μας και δεν γίνεται να
+ * σκεπαστεί· κρατάμε τότε το πάχος του πυρήνα ως λογικό δάπεδο.
+ *
+ * @returns {number}  Ζώνη σε pixel κόσμου.
+ */
+function _tokenBorderBand() {
+  const coreThickness = CONFIG?.Canvas?.objectBorderThickness ?? 4;
+  try {
+    if (!game.modules?.get("border-width")?.active) return coreThickness;
+    if (!game.settings.get("border-width", "circleBorders")) return coreThickness;
+    let thickness = game.settings.get("border-width", "width");
+    if (game.settings.get("border-width", "zoomScaling")) {
+      thickness /= Math.min(1, canvas?.stage?.scale?.x || 1);
+    }
+    return thickness / 2;
+  } catch (_) {
+    return coreThickness;
+  }
+}
+
+/* -------------------------------------------- */
+
+/**
+ * Η ζώνη αλλάζει μόνο με το zoom, όχι με τη μετακίνηση του καμβά. Κρατάμε την
+ * τελευταία τιμή ώστε ένα σκέτο πανάρισμα να μην ξαναζωγραφίζει τίποτα: σε αυτόν
+ * τον χάρτη κάθε περιττό πέρασμα στα placeables κοστίζει.
+ */
+let _lastBorderBand = null;
+
+/**
+ * Ξαναζωγράφισε τα περιγράμματα φόβου/θανάτου όταν άλλαξε το πάχος του
+ * περιγράμματος λόγω zoom. Πιάνει μόνο τα tokens που όντως έχουν τέτοιο
+ * περίγραμμα αυτή τη στιγμή.
+ */
+function _refreshStrokesForBorderBand() {
+  const band = _tokenBorderBand();
+  if (_lastBorderBand !== null && Math.abs(band - _lastBorderBand) < 0.5) return;
+  _lastBorderBand = band;
+  if (!canvas?.ready) return;
+
+  for (const token of canvas.tokens?.placeables ?? []) {
+    const children = token.children ?? [];
+    if (children.some(c => c.andragathimaFearStroke)) updateTokenFearEffect(token, true);
+    if (children.some(c => c.andragathimaDeadStroke)) updateTokenDeadStroke(token, true);
+  }
+}
+
+/**
  * Apply or remove yellow stroke effect on token when frightened
  */
 async function updateTokenFearEffect(token, isFrightened) {
@@ -935,38 +1063,41 @@ async function updateTokenFearEffect(token, isFrightened) {
     const fearStroke = new PIXI.Container();
     fearStroke.andragathimaFearStroke = true;
     
+    // Το κουτί της ζωγραφισμένης εικόνας, όχι το υποτιθέμενο τετράγωνο κελί:
+    // έτσι ο κύκλος κάθεται πάνω στην εικόνα και σε hex και σε μεγεθυσμένα token.
+    const box = _tokenDrawnBox(token);
+    const tokenWidth = box.width;
+    const tokenHeight = box.height;
+    const centerX = box.centerX;
+    const centerY = box.centerY;
+    // Πάχος αναλογικό με το ΠΛΕΓΜΑ (ήταν σταθερά 8 px, φτιαγμένα για πλέγμα 100 px·
+    // σε token 20 px κατάπιναν την εικόνα) — αλλά ποτέ λεπτότερο από το περίγραμμα
+    // που έχει δουλειά να σκεπάσει. Με gap = lineWidth / 2 και κεντραρισμένη
+    // γραμμή, το δαχτυλίδι πιάνει ακριβώς από την άκρη της εικόνας έως +lineWidth,
+    // δηλαδή ίδια γεωμετρία με πριν σε σκηνή 100 px.
+    //
+    // Μέτρο το πλέγμα και όχι το box.scale του πλάσματος: το περίγραμμα επιλογής
+    // που σκεπάζουμε έχει σταθερό πάχος, οπότε σε πλάσμα δύο εξαγώνων το παλιό
+    // box.scale έβγαζε διπλάσια γραμμή και ξεχείλιζε έξω από τον κύκλο.
+    const lineWidth = Math.max(1, 8 * _gridScale(), _tokenBorderBand());
+    const gap = lineWidth / 2;
+
     // Create yellow stroke graphic
     const stroke = new PIXI.Graphics();
-    stroke.lineStyle(8, 0xFFFF00, 1.0); // 8px yellow stroke
-    
-    // Use grid size for consistent token sizing (same as other overlays)
-    const gridSize = canvas.grid.size;
-    const tokenWidth = token.document.width * gridSize;
-    const tokenHeight = token.document.height * gridSize;
-    const centerX = tokenWidth / 2;
-    const centerY = tokenHeight / 2;
-    
+    stroke.lineStyle(lineWidth, 0xFFFF00, 1.0);
+
     // Get stroke shape from settings
     const strokeShape = game.settings.get("andragathima", "frightenedStrokeShape");
-    const aspectRatio = token.document.width / token.document.height;
+    const aspectRatio = tokenWidth / tokenHeight;
     const isRoughlySquare = aspectRatio > 0.8 && aspectRatio < 1.2;
-    
+
     if (strokeShape === "rectangle") {
-      // Rectangle stroke - 4px outside the token edge
-      const width = tokenWidth + 8;  // 4px on each side
-      const height = tokenHeight + 8; // 4px on each side
-      stroke.drawRect(-4, -4, width, height);
+      stroke.drawRect(box.x - gap, box.y - gap, tokenWidth + gap * 2, tokenHeight + gap * 2);
     } else if (strokeShape === "ellipse") {
-      // Ellipse stroke - draw circle or ellipse based on aspect ratio
       if (isRoughlySquare) {
-        // Draw a circle for square tokens - 4px outside the token edge
-        const radius = Math.min(tokenWidth, tokenHeight) / 2 + 4;
-        stroke.drawCircle(centerX, centerY, radius);
+        stroke.drawCircle(centerX, centerY, Math.min(tokenWidth, tokenHeight) / 2 + gap);
       } else {
-        // Draw an ellipse for rectangular tokens - 4px outside the token edge
-        const radiusX = tokenWidth / 2 + 4;
-        const radiusY = tokenHeight / 2 + 4;
-        stroke.drawEllipse(centerX, centerY, radiusX, radiusY);
+        stroke.drawEllipse(centerX, centerY, tokenWidth / 2 + gap, tokenHeight / 2 + gap);
       }
     }
     
@@ -1019,37 +1150,28 @@ async function updateTokenDeadStroke(token, isDead) {
     const deadStroke = new PIXI.Container();
     deadStroke.andragathimaDeadStroke = true;
 
+    // Ίδια λογική με τον κύκλο του φόβου: ακολουθούμε την εικόνα, όχι το κελί.
+    const box = _tokenDrawnBox(token);
+    const tokenWidth = box.width;
+    const tokenHeight = box.height;
+    const lineWidth = Math.max(1, 8 * _gridScale(), _tokenBorderBand());
+    const gap = lineWidth / 2;
+
     // Create black stroke graphic
     const stroke = new PIXI.Graphics();
-    stroke.lineStyle(8, 0x000000, 1.0); // 8px black stroke
-
-    // Use grid size for consistent token sizing (same as other overlays)
-    const gridSize = canvas.grid.size;
-    const tokenWidth = token.document.width * gridSize;
-    const tokenHeight = token.document.height * gridSize;
-    const centerX = tokenWidth / 2;
-    const centerY = tokenHeight / 2;
+    stroke.lineStyle(lineWidth, 0x000000, 1.0);
 
     // Get stroke shape from settings
-    const aspectRatio = token.document.width / token.document.height;
+    const aspectRatio = tokenWidth / tokenHeight;
     const isRoughlySquare = aspectRatio > 0.8 && aspectRatio < 1.2;
 
     if (strokeShape === "rectangle") {
-      // Rectangle stroke - 4px outside the token edge
-      const width = tokenWidth + 8;  // 4px on each side
-      const height = tokenHeight + 8; // 4px on each side
-      stroke.drawRect(-4, -4, width, height);
+      stroke.drawRect(box.x - gap, box.y - gap, tokenWidth + gap * 2, tokenHeight + gap * 2);
     } else if (strokeShape === "ellipse") {
-      // Ellipse stroke - draw circle or ellipse based on aspect ratio
       if (isRoughlySquare) {
-        // Draw a circle for square tokens - 4px outside the token edge
-        const radius = Math.min(tokenWidth, tokenHeight) / 2 + 4;
-        stroke.drawCircle(centerX, centerY, radius);
+        stroke.drawCircle(box.centerX, box.centerY, Math.min(tokenWidth, tokenHeight) / 2 + gap);
       } else {
-        // Draw an ellipse for rectangular tokens - 4px outside the token edge
-        const radiusX = tokenWidth / 2 + 4;
-        const radiusY = tokenHeight / 2 + 4;
-        stroke.drawEllipse(centerX, centerY, radiusX, radiusY);
+        stroke.drawEllipse(box.centerX, box.centerY, tokenWidth / 2 + gap, tokenHeight / 2 + gap);
       }
     }
 
@@ -1103,13 +1225,14 @@ async function updateTokenDyingEffect(token, isDying, activeWounds = 0) {
     const overlay = new PIXI.Graphics();
     overlay.beginFill(0x880808, 1.0); // #880808 with full opacity, blendmode will handle the effect
     
-    // Use grid size consistently for both ellipse and rectangle tokens
-    const gridSize = canvas.grid.size;
-    const tokenWidth = token.document.width * gridSize;
-    const tokenHeight = token.document.height * gridSize;
-    
+    // Το κόκκινο πέπλο πρέπει να πέσει πάνω στην εικόνα: με το τετράγωνο κελί
+    // έπεφτε δίπλα της σε hex, και έμενε μικρό σε μεγεθυσμένα token.
+    const box = _tokenDrawnBox(token);
+    const tokenWidth = box.width;
+    const tokenHeight = box.height;
+
     // Determine overlay coverage based on condition priority
-    let overlayY = 0;
+    let overlayY = box.y;
     let overlayHeight = tokenHeight;
     let coverageDescription = "full";
     
@@ -1118,17 +1241,17 @@ async function updateTokenDyingEffect(token, isDying, activeWounds = 0) {
       coverageDescription = "full (dying)";
     } else if (activeWounds >= 2) {
       // 2+ wounds: bottom 2/3 of token
-      overlayY = tokenHeight / 3;
+      overlayY = box.y + tokenHeight / 3;
       overlayHeight = (tokenHeight * 2) / 3;
       coverageDescription = "2/3 (2+ wounds)";
     } else if (activeWounds === 1) {
       // 1 wound: bottom 1/3 of token
-      overlayY = (tokenHeight * 2) / 3;
+      overlayY = box.y + (tokenHeight * 2) / 3;
       overlayHeight = tokenHeight / 3;
       coverageDescription = "1/3 (1 wound)";
     }
     
-    overlay.drawRect(0, overlayY, tokenWidth, overlayHeight);
+    overlay.drawRect(box.x, overlayY, tokenWidth, overlayHeight);
     overlay.endFill();
     
     // Set blend mode to overlay
@@ -1140,7 +1263,7 @@ async function updateTokenDyingEffect(token, isDying, activeWounds = 0) {
       const contrastSprite = new PIXI.Sprite(token.mesh.texture);
       contrastSprite.width = tokenWidth;
       contrastSprite.height = tokenHeight;
-      contrastSprite.position.set(0, 0);
+      contrastSprite.position.set(box.x, box.y);
       
       // Apply contrast filter to this sprite
       const contrastFilter = new PIXI.ColorMatrixFilter();
@@ -1150,7 +1273,7 @@ async function updateTokenDyingEffect(token, isDying, activeWounds = 0) {
       // Create a mask for the contrast sprite to match the overlay area
       const contrastMask = new PIXI.Graphics();
       contrastMask.beginFill(0xFFFFFF);
-      contrastMask.drawRect(0, overlayY, tokenWidth, overlayHeight);
+      contrastMask.drawRect(box.x, overlayY, tokenWidth, overlayHeight);
       contrastMask.endFill();
       
       // Apply the mask to the contrast sprite
@@ -1164,7 +1287,7 @@ async function updateTokenDyingEffect(token, isDying, activeWounds = 0) {
       const overlayMask = new PIXI.Sprite(token.mesh.texture);
       overlayMask.width = tokenWidth;
       overlayMask.height = tokenHeight;
-      overlayMask.position.set(0, 0);
+      overlayMask.position.set(box.x, box.y);
       
       // Add mask to the overlay container
       dyingOverlay.addChild(overlayMask);
@@ -1243,6 +1366,125 @@ async function updateTokenDeadEffect(token, isDead) {
   }
 }
 
+/* -------------------------------------------- */
+/*  Το ζωγραφισμένο κουτί ενός token            */
+/* -------------------------------------------- */
+
+/**
+ * Το μέγεθος token για το οποίο σχεδιάστηκαν τα σταθερά μεγέθη των overlays.
+ * Όλα τα «50 px εικονίδιο όπλου», «20 px εικονίδιο effect», «8 px περίγραμμα»
+ * ήταν γραμμένα για σκηνή με πλέγμα 100 px. Τώρα είναι αναλογίες πάνω σε αυτό.
+ */
+const TOKEN_REFERENCE_SIZE = 100;
+
+/**
+ * Το πλάτος ενός κελιού του πλέγματος, σε pixel - η μικρότερη από τις δύο
+ * διαστάσεις, γιατί σε εξαγωνικό πλέγμα δεν είναι ίσες.
+ *
+ * Αυτό, κι όχι το μέγεθος του πλάσματος, είναι το σωστό μέτρο για τα πάχη των
+ * περιγραμμάτων: το περίγραμμα επιλογής που πρέπει να σκεπάσουν έχει σταθερό
+ * πάχος σε pixel, ίδιο για ποντίκι και για δράκο. Όσο δουλεύαμε μόνο με πλάσματα
+ * ενός εξαγώνου τα δύο μέτρα ταυτίζονταν, κι έτσι το λάθος δεν φαινόταν.
+ */
+function _gridUnit() {
+  const gx = canvas?.grid?.sizeX ?? canvas?.grid?.size ?? TOKEN_REFERENCE_SIZE;
+  const gy = canvas?.grid?.sizeY ?? canvas?.grid?.size ?? TOKEN_REFERENCE_SIZE;
+  const unit = Math.min(gx || TOKEN_REFERENCE_SIZE, gy || TOKEN_REFERENCE_SIZE);
+  return unit > 0 ? unit : TOKEN_REFERENCE_SIZE;
+}
+
+/** Η κλίμακα του χάρτη σε σχέση με το πλέγμα των 100 px για το οποίο γράφτηκαν τα πάχη. */
+function _gridScale() {
+  return _gridUnit() / TOKEN_REFERENCE_SIZE;
+}
+
+/**
+ * Η ακτίνα του δαχτυλιδιού γύρω από το token - ίδιος τύπος με το border-width,
+ * ώστε τα overlays να κάθονται πάνω στο ίδιο ακριβώς περίγραμμα που βλέπει ο
+ * παίκτης.
+ *
+ * Τα overlays αγκυρώνονταν στη γωνία του ορθογωνίου του αποτυπώματος. Σε
+ * τετράγωνο κελί η γωνία πέφτει ακριβώς πάνω στο τετράγωνο που περιγράφει τον
+ * κύκλο, άρα δεν φαινόταν τίποτα. Σε εξάγωνο όμως το αποτύπωμα δεν είναι
+ * τετράγωνο, και όσο μεγαλώνει το πλάσμα τόσο πιο μακριά διαγώνια ξεφεύγει η
+ * γωνία από τον κύκλο - με τα εικονίδια να κρέμονται στο κενό.
+ */
+function _tokenRingRadius(box) {
+  return Math.min(box.width, box.height) / 2;
+}
+
+/**
+ * Πού ακριβώς είναι ζωγραφισμένη η εικόνα ενός token, σε τοπικές συντεταγμένες.
+ *
+ * Όλα τα overlays του συστήματος υπέθεταν κουτί `document.width * grid.size`
+ * με αρχή το (0,0), και αυτό είναι λάθος σε δύο περιπτώσεις:
+ *
+ *   1. **Hex grid.** Εκεί το εξάγωνο δεν είναι τετράγωνο: το Foundry έχει
+ *      ξεχωριστά `grid.sizeX` και `grid.sizeY`, και το κουτί ενός 1×1 token
+ *      είναι `sizeX × sizeY`. Με το σκέτο `size` και στις δύο διαστάσεις ο
+ *      κύκλος έβγαινε με λάθος κέντρο και λάθος ακτίνα — αυτό ήταν το
+ *      «ξεκόλλημα» του κύκλου από την εικόνα.
+ *   2. **texture.scaleX/scaleY ≠ 1.** Η εικόνα μεγεθύνεται γύρω από το κέντρο
+ *      του αποτυπώματος, ενώ τα overlays έμεναν στο αρχικό κουτί. Σε χάρτη με
+ *      μικρά hexes, όπου το μεγάλωμα της εικόνας είναι ο μόνος τρόπος να
+ *      φαίνεται ο χαρακτήρας, η απόκλιση γινόταν τεράστια.
+ *
+ * @param {Token} token
+ * @returns {{x: number, y: number, width: number, height: number,
+ *            centerX: number, centerY: number, size: number, scale: number}}
+ *          Το κουτί της εικόνας, το κέντρο του αποτυπώματος, η μικρότερη
+ *          διάσταση της εικόνας (`size`) και ο συντελεστής κλίμακας ως προς το
+ *          μέγεθος αναφοράς (`scale`), για όποιον θέλει αναλογικά πάχη.
+ */
+function _tokenDrawnBox(token) {
+  const doc = token?.document;
+  if (!doc) {
+    const s = canvas?.grid?.size ?? TOKEN_REFERENCE_SIZE;
+    return { x: 0, y: 0, width: s, height: s, centerX: s / 2, centerY: s / 2,
+             size: s, scale: s / TOKEN_REFERENCE_SIZE };
+  }
+
+  // Το αποτύπωμα σε pixels. Το getSize() του πυρήνα ξέρει μόνο του τα hex·
+  // αν λείπει, πέφτουμε στα sizeX/sizeY και τελευταία στο σκέτο size.
+  let footW;
+  let footH;
+  const coreSize = doc.getSize?.();
+  if (Number.isFinite(coreSize?.width) && Number.isFinite(coreSize?.height)) {
+    footW = coreSize.width;
+    footH = coreSize.height;
+  } else {
+    const gx = canvas?.grid?.sizeX ?? canvas?.grid?.size ?? TOKEN_REFERENCE_SIZE;
+    const gy = canvas?.grid?.sizeY ?? canvas?.grid?.size ?? TOKEN_REFERENCE_SIZE;
+    footW = (doc.width ?? 1) * gx;
+    footH = (doc.height ?? 1) * gy;
+  }
+
+  const centerX = footW / 2;
+  const centerY = footH / 2;
+
+  // Η κλίμακα της εικόνας. Το πρόσημο δηλώνει καθρέφτισμα, όχι μέγεθος.
+  const sx = Math.abs(doc.texture?.scaleX ?? 1) || 1;
+  const sy = Math.abs(doc.texture?.scaleY ?? 1) || 1;
+  const width = footW * sx;
+  const height = footH * sy;
+
+  // Μετατόπιση της εικόνας μέσα στο αποτύπωμα, αν έχει οριστεί.
+  const offX = Number.isFinite(doc.texture?.offsetX) ? doc.texture.offsetX : 0;
+  const offY = Number.isFinite(doc.texture?.offsetY) ? doc.texture.offsetY : 0;
+
+  const size = Math.min(width, height);
+  return {
+    x: centerX - width / 2 + offX,
+    y: centerY - height / 2 + offY,
+    width,
+    height,
+    centerX: centerX + offX,
+    centerY: centerY + offY,
+    size,
+    scale: size / TOKEN_REFERENCE_SIZE
+  };
+}
+
 /**
  * Update custom overlay on a token with a 5x5 grid of effect icons
  */
@@ -1262,12 +1504,16 @@ async function updateTokenCustomOverlay(token, effectsToShow) {
   const overlay = new PIXI.Container();
   overlay.andragathimaEffectOverlay = true;
   
-  // Calculate grid position (bottom-right corner of token)
-  const tokenSize = token.document.width * canvas.grid.size;
-  const gridSize = 20; // Size of each effect icon
-  
-  // Position overlay so the first effect icon touches the bottom-right edge of token
-  overlay.position.set(tokenSize, tokenSize);
+  // Τα εικονίδια ήταν σταθερά 20 px: σωστά για πλέγμα 100, αλλά σε token 20 px
+  // το ένα effect κάλυπτε ολόκληρη την εικόνα. Τώρα είναι το 20% του token, όπως
+  // και τα δικά του Foundry, και κολλάνε στην κάτω δεξιά γωνία της εικόνας.
+  const box = _tokenDrawnBox(token);
+  const gridSize = Math.max(4, 0.2 * box.size);
+
+  // Position overlay so the first effect icon touches the bottom-right edge of token.
+  // Κάτω δεξιά γωνία του ΤΕΤΡΑΓΩΝΟΥ ΤΟΥ ΚΥΚΛΟΥ, όχι του ορθογωνίου: βλ. _tokenRingRadius.
+  const ringR = _tokenRingRadius(box);
+  overlay.position.set(box.centerX + ringR, box.centerY + ringR);
   
   // Create up to 25 slots in a 5x5 grid, filling bottom-to-top first, then right-to-left
   for (let i = 0; i < Math.min(effectsToShow.length, 25); i++) {
@@ -1405,11 +1651,19 @@ async function updateTokenWeaponOverlay(token, itemsToShow) {
   const weaponOverlay = new PIXI.Container();
   weaponOverlay.andragathimaWeaponOverlay = true;
   
-  const itemSize = 50; // 50x50 as specified
-  
-  // Position overlay at bottom-left of token, 10px outside the token edge
-  const tokenSize = token.document.width * canvas.grid.size;
-  weaponOverlay.position.set(-10, tokenSize + 10 - itemSize);
+  // Το 50άρι ήταν φτιαγμένο για token 100 px. Στον χάρτη πορείας, με πλέγμα
+  // 20 px, το εικονίδιο του όπλου έβγαινε 2,5 φορές μεγαλύτερο από τον ίδιο τον
+  // χαρακτήρα και τον έκρυβε ολόκληρο. Τώρα είναι το μισό του token και κρέμεται
+  // έξω από την κάτω αριστερή γωνία της εικόνας, αναλογικά κι αυτό.
+  const box = _tokenDrawnBox(token);
+  const itemSize = Math.max(8, 0.5 * box.size);
+  const outside = 0.1 * box.size;
+
+  // Position overlay at bottom-left of token, just outside the image edge.
+  // Κάτω αριστερά γωνία του τετραγώνου του κύκλου: βλ. _tokenRingRadius.
+  const ringR = _tokenRingRadius(box);
+  weaponOverlay.position.set(box.centerX - ringR - outside,
+                             box.centerY + ringR + outside - itemSize);
   
   // Create item icons stacked on top of each other
   for (let i = 0; i < validItems.length; i++) {
@@ -2303,7 +2557,15 @@ async function _moveOneToken(token, targetX, targetY, gs) {
       // Το update ήταν ακάλυπτο: στη v13 περιμένει την διαχειριζόμενη κίνηση,
       // οπότε ο βρόχος κολλούσε εδώ μέχρι να τελειώσει το σκέλος, όση ώρα και
       // να είχε ακυρωθεί. Τώρα η ακύρωση μας βγάζει αμέσως.
-      await _cancelableWait(token.document.update({ x: wp.x, y: wp.y }), cancelToken);
+      // andragathimaIndividualMove: η διαδρομή είναι ήδη υπολογισμένη ανά token.
+      // Χωρίς τη σημαία, ο διαχωριστής ομαδικών μετακινήσεων ακύρωνε κάθε σκέλος
+      // και το ξανάστελνε μόνος του: το update εδώ γύριζε αμέσως χωρίς να έχει
+      // κινηθεί τίποτα, οι αναμονές του βρόχου έχαναν το νόημά τους και τα
+      // σκέλη έτρεχαν ανακατεμένα.
+      await _cancelableWait(
+        token.document.update({ x: wp.x, y: wp.y }, { andragathimaIndividualMove: true }),
+        cancelToken
+      );
       if (cancelToken.cancelled) break;
       await _cancelableWait(new Promise(r => setTimeout(r, 60)), cancelToken);
       // movementAnimationPromise αντί του _animation της v12, που ήταν πλέον
@@ -2339,8 +2601,15 @@ function showRangeCircles(token) {
   const _rangeCirclesContainer = container;
 
   const gridSize = canvas.grid.size;
-  const cx = token.document.x + (token.document.width * gridSize) / 2;
-  const cy = token.document.y + (token.document.height * gridSize) / 2;
+  // Το κέντρο από το πραγματικό αποτύπωμα: σε hex το κελί δεν είναι τετράγωνο
+  // και οι κύκλοι εμβέλειας έβγαιναν μετατοπισμένοι ως προς το token.
+  const footprint = token.document.getSize?.();
+  const footW = Number.isFinite(footprint?.width)
+    ? footprint.width : token.document.width * (canvas.grid.sizeX ?? gridSize);
+  const footH = Number.isFinite(footprint?.height)
+    ? footprint.height : token.document.height * (canvas.grid.sizeY ?? gridSize);
+  const cx = token.document.x + footW / 2;
+  const cy = token.document.y + footH / 2;
 
   // Movement range color matches token disposition border
   const moveColor = _dispositionColor(token);
@@ -2604,6 +2873,9 @@ function _invalidateWallCaches() {
   _movWallsCache = null;
   _wallIndexCache = null;
   _clearEdgeClearCache();
+  // Το ευρετήριο ήχου βλέπει τους ίδιους τοίχους, και επιπλέον την κατάσταση
+  // των θυρών: ανοιγοκλείνοντας μια πόρτα αλλάζει το πεδίο.
+  invalidateSoundWalls();
 }
 
 // ── Wall cache ───────────────────────────────────────────────────────────────
@@ -2839,6 +3111,70 @@ function hideRangeCircles() {
     c.destroy({ children: true });
   }
   _rangeCirclesMap.clear();
+}
+
+/* -------------------------------------------- */
+/*  Ειδικές οράσεις -> darkvision στο token       */
+/* -------------------------------------------- */
+
+/**
+ * Δεξιότητες NPC που δίνουν darkvision, με σειρά προτεραιότητας:
+ * αν το πλάσμα έχει και τις δύο, κερδίζει η πρώτη.
+ */
+const VISION_SKILLS = {
+  // Θερμική όραση: κόκκινη απόχρωση, κρατάει χρώμα για να φαίνεται η βαφή
+  thermiki_orasi:  { range: 30, color: "#ff2d00", saturation: 0 },
+  // Υπέρυθρη όραση: μονόχρωμη, όπως το προεπιλεγμένο darkvision
+  yperythri_orasi: { range: 30, color: null, saturation: -1 }
+};
+
+/**
+ * Συγχρονίζει το darkvision του NPC με τις δεξιότητες όρασης.
+ * Σβήνει μόνο ό,τι έχει βάλει η ίδια, δηλαδή όραση που είναι ήδη darkvision.
+ */
+async function _syncSpecialVision(actor) {
+  const skills = actor.system?.skills ?? {};
+  const activeKey = Object.keys(VISION_SKILLS).find(key => {
+    const skill = skills[key];
+    return !!skill?.hasSkill && (skill.level ?? 0) > 0;
+  });
+
+  let sight;
+  if (activeKey) {
+    const conf = VISION_SKILLS[activeKey];
+    const defaults = CONFIG.Canvas?.visionModes?.darkvision?.vision?.defaults ?? {};
+    sight = {
+      enabled: true,
+      visionMode: "darkvision",
+      range: conf.range,
+      color: conf.color,
+      attenuation: defaults.attenuation ?? 0,
+      brightness: defaults.brightness ?? 0,
+      saturation: conf.saturation,
+      contrast: defaults.contrast ?? 0
+    };
+  } else {
+    sight = { visionMode: "basic", range: 0, color: null, saturation: 0 };
+  }
+
+  const flatten = (prefix) => Object.fromEntries(
+    Object.entries(sight).map(([k, v]) => [`${prefix}sight.${k}`, v])
+  );
+
+  try {
+    // Το πρωτότυπο token, για όσα θα τοποθετηθούν στο μέλλον
+    if (activeKey || actor.prototypeToken?.sight?.visionMode === "darkvision") {
+      await actor.update(flatten("prototypeToken."));
+    }
+
+    // Και όσα βρίσκονται ήδη σε σκηνές
+    for (const token of actor.getActiveTokens()) {
+      if (!activeKey && token.document.sight?.visionMode !== "darkvision") continue;
+      await token.document.update(flatten(""));
+    }
+  } catch (err) {
+    console.warn("ANDRAGATHIMA | Αποτυχία συγχρονισμού ειδικής όρασης", err);
+  }
 }
 
 /**
@@ -3553,29 +3889,7 @@ function getWeaponSpecializationBonus(actor, weaponType) {
  * Get localized damage type name
  */
 function getLocalizedDamageType(damageType) {
-  const damageTypeMap = {
-    'diatrisi': 'ANDRAGATHIMA.DamageDiatrisi',
-    'kroysi': 'ANDRAGATHIMA.DamageKroysi',
-    'tomi': 'ANDRAGATHIMA.DamageTomi',
-    'diatrisi_kroysi': 'ANDRAGATHIMA.DamageDiatrisiKroysi',
-    'diatrisi_tomi': 'ANDRAGATHIMA.DamageDiatrisiTomi',
-    'kroysi_tomi': 'ANDRAGATHIMA.DamageKroysiTomi',
-    'diatrisi_kroysi_tomi': 'ANDRAGATHIMA.DamageDiatrisiKroysiTomi',
-    'keravnos': 'ANDRAGATHIMA.DamageKeravnos',
-    'oxy': 'ANDRAGATHIMA.DamageOxy',
-    'fotia': 'ANDRAGATHIMA.DamageFotia',
-    'psyxos': 'ANDRAGATHIMA.DamagePsyxos',
-    'magiki': 'ANDRAGATHIMA.DamageMagiki',
-    'synthlipsi': 'ANDRAGATHIMA.DamageSynthlipsi'
-  };
-  
-  const localizationKey = damageTypeMap[damageType];
-  if (localizationKey) {
-    return game.i18n.localize(localizationKey);
-  }
-  
-  // Fallback to the original damage type if no mapping found
-  return damageType;
+  return localizeDamageType(damageType);
 }
 
 /**
@@ -3912,6 +4226,7 @@ async function preloadHandlebarsTemplates() {
     "systems/andragathima/templates/actor/character-sheet.html",
     "systems/andragathima/templates/actor/npc-sheet.html",
     "systems/andragathima/templates/actor/container-sheet.html",
+    "systems/andragathima/templates/actor/recycle-bin.html",
     
     // Item sheets
     "systems/andragathima/templates/item/item-sheet.html",

@@ -124,9 +124,13 @@ export class AndragathimaActor extends Actor {
       
       // Calculate modifier from display value (includes status modifiers)
       if (ability.isInvulnerable) {
-        ability.mod = '*';
+        // Αριθμός, όχι '*': ο συντελεστής μπαίνει σε δεκάδες υπολογισμούς
+        // (ζημιά όπλου, επίπεδο, ξόρκια) που θα έβγαζαν NaN με συμβολοσειρά.
+        ability.mod = 0;
+        ability.modDisplay = '*';
       } else {
         ability.mod = Math.floor((ability.displayValue - 10) / 2);
+        ability.modDisplay = null;
       }
     }
     
@@ -165,7 +169,12 @@ export class AndragathimaActor extends Actor {
 
     // Make modifications to data here.
     const systemData = actorData.system;
-    
+
+    // Συμπληρώνει τις δεξιότητες που λείπουν από παλιότερα αποθηκευμένα NPC και
+    // επιβάλλει τη σειρά του template.json, ώστε οι νέες δεξιότητες να μην
+    // προσκολλώνται στο τέλος της λίστας.
+    this._syncNpcSkills(systemData);
+
     // Initialize details structure if it doesn't exist
     if (!systemData.details) {
       systemData.details = {};
@@ -222,9 +231,13 @@ export class AndragathimaActor extends Actor {
 
       // Calculate modifier from display value (what actually gets used in calculations)
       if (ability.isInvulnerable) {
-        ability.mod = '*';
+        // Αριθμός, όχι '*': ο συντελεστής μπαίνει σε δεκάδες υπολογισμούς
+        // (ζημιά όπλου, επίπεδο, ξόρκια) που θα έβγαζαν NaN με συμβολοσειρά.
+        ability.mod = 0;
+        ability.modDisplay = '*';
       } else {
         ability.mod = Math.floor((ability.displayValue - 10) / 2);
+        ability.modDisplay = null;
       }
     }
     
@@ -252,6 +265,39 @@ export class AndragathimaActor extends Actor {
   /**
    * Prepare NPC type derived data (after active effects)
    */
+  /**
+   * Ευθυγραμμίζει τις δεξιότητες ενός NPC με το template.json: κρατάει ό,τι έχει
+   * αποθηκευτεί (level, hasSkill, category) και παίρνει από το template τα
+   * σταθερά (όνομα, maxLevel, κόστος ανά βαθμίδα) και τη σειρά εμφάνισης.
+   */
+  _syncNpcSkills(systemData) {
+    const template = game.model?.Actor?.npc?.skills;
+    if (!template) return;
+
+    const stored = systemData.skills || {};
+    const synced = {};
+
+    for (const [key, defaults] of Object.entries(template)) {
+      synced[key] = foundry.utils.mergeObject(
+        foundry.utils.deepClone(defaults),
+        stored[key] || {},
+        { insertKeys: true, inplace: false }
+      );
+      // Τα σταθερά τα ορίζει πάντα το template, όχι τα παλιά αποθηκευμένα δεδομένα.
+      synced[key].name = defaults.name;
+      synced[key].maxLevel = defaults.maxLevel;
+      if (defaults.cost !== undefined) synced[key].cost = defaults.cost;
+      else delete synced[key].cost;
+    }
+
+    // Ό,τι υπάρχει στο actor αλλά όχι πια στο template μένει στο τέλος.
+    for (const [key, value] of Object.entries(stored)) {
+      if (!(key in synced)) synced[key] = value;
+    }
+
+    systemData.skills = synced;
+  }
+
   _prepareDerivedNpcData(actorData) {
     if (actorData.type !== 'npc') return;
 
@@ -360,7 +406,9 @@ export class AndragathimaActor extends Actor {
     systemData.hasShieldPenalty = shieldPenalties.attackPenalty < 0;
     
     // Melee combat values
-    const strMod = this._getAbilityMod(abilities.dyn);
+    // Η ατρωσία (*) στη Δύναμη δεν πρέπει να διαρρεύσει ως +999 στη ζημιά και στην
+    // ευστάθεια. Όπου μπαίνει συντελεστής Δύναμης, μπαίνει +0.
+    const strMod = abilities.dyn.isInvulnerable ? 0 : this._getAbilityMod(abilities.dyn);
     const meleeStatusMod = statusModifiers.combat.melee || 0;
     
     // Store display value for combat skills (includes status modifiers)
@@ -403,7 +451,14 @@ export class AndragathimaActor extends Actor {
     
     // Grapple and stability
     const paliStatusMod = statusModifiers.other.pali || 0;
-    combat.pali.value = (combat.melee.value || 0) + meleeStatusMod + strMod + sizeMod.pali + paliStatusMod;
+    // Ατρωσία (*): είτε δοσμένη κατευθείαν στην Πάλη, είτε κληρονομημένη από τη
+    // Δύναμη, πάνω στην οποία χτίζεται η Πάλη - όπως οι δοκιμασίες από τα χαρακτηριστικά.
+    if (statusModifiers.other.pali_invulnerable !== undefined || abilities.dyn?.isInvulnerable) {
+      combat.pali.value = '*';
+      combat.pali.isInvulnerable = true;
+    } else {
+      combat.pali.value = (combat.melee.value || 0) + meleeStatusMod + strMod + sizeMod.pali + paliStatusMod;
+    }
     
     // Stability uses better of STR or DEX
     const stabilityMod = Math.max(strMod, dexMod);
@@ -516,9 +571,27 @@ export class AndragathimaActor extends Actor {
       baseSpeed += 3;
     }
     
+    // Η ταχύτητα πριν από τα effects (βάση + Γοργοπόδαρος), ώστε να μπορούμε
+    // να δείξουμε τη συνολική διαφορά που φέρνουν τα effects.
+    const preEffectSpeed = baseSpeed;
+
     // Add status modifier to speed
     const speedStatusMod = statusModifiers.other.speed || 0;
+    const speedOverride = statusModifiers.other.speed_override;
+    const speedCondOverride = statusModifiers.other.speed_condoverride;
     baseSpeed += speedStatusMod;
+
+    // Απόλυτη αντικατάσταση (=): αγνοεί βάση και προσθήκες, όπως στα χαρακτηριστικά.
+    if (speedOverride !== undefined) {
+      baseSpeed = speedOverride;
+    }
+    // Υπό όρους αντικατάσταση (>=): πιάνει μόνο αν ανεβάζει την ταχύτητα.
+    else if (speedCondOverride !== undefined && baseSpeed < speedCondOverride) {
+      baseSpeed = speedCondOverride;
+    }
+
+    // Η συνολική διαφορά από τη βασική ταχύτητα, για την εμφάνιση στο φύλλο.
+    const effectiveSpeedMod = baseSpeed - preEffectSpeed;
     
     // Check if character cannot move at all (from status effects like trapped)
     const cannotMove = statusModifiers.other?.cannotMove_override !== undefined ? 
@@ -529,7 +602,7 @@ export class AndragathimaActor extends Actor {
       combat.speed.value = 0;
       combat.speed.encumbranceNote = cannotMove ? '' : encumbrancePenalties.speedNote;
       // Show negative status modifier to make speed appear red when cannotMove
-      combat.speed.statusMod = cannotMove ? -baseSpeed : speedStatusMod;
+      combat.speed.statusMod = cannotMove ? -baseSpeed : effectiveSpeedMod;
     } else {
       // Apply status effect speed multiplier (e.g., blinded = 2/3 speed)
       const statusSpeedMultiplier = statusModifiers.other?.speedMultiplier_override || statusModifiers.other?.speedMultiplier || 1;
@@ -542,7 +615,7 @@ export class AndragathimaActor extends Actor {
       
       // Calculate effective status modifier for display (includes multiplier effects)
       const originalSpeed = baseSpeed * encumbrancePenalties.speedMultiplier;
-      const effectiveStatusMod = speedStatusMod + (statusSpeedMultiplier !== 1 ? Math.round(finalSpeed - originalSpeed) : 0);
+      const effectiveStatusMod = effectiveSpeedMod + (statusSpeedMultiplier !== 1 ? Math.round(finalSpeed - originalSpeed) : 0);
       combat.speed.statusMod = effectiveStatusMod;
       
     }
@@ -1043,11 +1116,43 @@ export class AndragathimaActor extends Actor {
       other: applyOverrides(flagModifiers.other || {}, activeEffectModifiers.other)
     };
     
+    // Δεξιότητες NPC που δίνουν ατρωσία (*) από μόνες τους
+    this._applySkillModifiers(result);
+
     // Cache the result for this prepareData cycle
     this._cachedStatusModifiers = result;
     this._lastPrepareDataVersion = this._prepareDataVersion;
     
     return result;
+  }
+
+  /**
+   * Μερικές δεξιότητες NPC δίνουν ατρωσία (*) χωρίς να χρειάζονται Active Effect.
+   * Τις γράφουμε στα ίδια κλειδιά _invulnerable που διαβάζει ο υπόλοιπος κώδικας,
+   * ώστε να φαίνονται παντού: φύλλο, ζαριές, όρια κόπωσης.
+   */
+  _applySkillModifiers(result) {
+    if (this.type !== 'npc') return;
+    const skills = this.system?.skills;
+    if (!skills) return;
+
+    const has = (key) => !!skills[key]?.hasSkill && (skills[key]?.level ?? 0) > 0;
+
+    // Αυτόματο & Νεκροζώντανος: ατρωσία σε δοκιμασίες Κράσης.
+    // Περνάει αυτόματα και στη δοκιμασία Σώματος, που βασίζεται στην Κράση.
+    if (has('aytomato') || has('nekrozontanos')) {
+      result.abilities.kra_invulnerable = 1;
+    }
+
+    // Νεκροζώντανος: και ατρωσία στην άμυνα Ψύχους.
+    if (has('nekrozontanos')) {
+      result.resistances.psyxos_invulnerable = 1;
+    }
+
+    // Ασώματος: ατρωσία Δύναμης. Η Πάλη ακολουθεί, γιατί βασίζεται στη Δύναμη.
+    if (has('asomatos')) {
+      result.abilities.dyn_invulnerable = 1;
+    }
   }
 
   /**

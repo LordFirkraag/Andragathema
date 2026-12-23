@@ -1,3 +1,5 @@
+import { localizeDamageType } from "../helpers/damage-types.mjs";
+
 /**
  * Extend the basic Item for ΑΝΔΡΑΓΑΘΗΜΑ
  * @extends {Item}
@@ -79,16 +81,7 @@ export class AndragathimaItem extends Item {
       data.weaponDamage = weaponCoefficient + abilityMod + (data.twoHandedDamageBonus || 0) + weaponDamageModifier;
       
       // Display damage type
-      const damageTypes = {
-        'diatrisi': game.i18n.localize('ANDRAGATHIMA.DamageDiatrisi'),
-        'kroysi': game.i18n.localize('ANDRAGATHIMA.DamageKroysi'),
-        'tomi': game.i18n.localize('ANDRAGATHIMA.DamageTomi'),
-        'diatrisi_kroysi': game.i18n.localize('ANDRAGATHIMA.DamageDiatrisiKroysi'),
-        'diatrisi_tomi': game.i18n.localize('ANDRAGATHIMA.DamageDiatrisiTomi'),
-        'kroysi_tomi': game.i18n.localize('ANDRAGATHIMA.DamageKroysiTomi'),
-        'diatrisi_kroysi_tomi': game.i18n.localize('ANDRAGATHIMA.DamageDiatrisiKroysiTomi')
-      };
-      data.damageTypeDisplay = damageTypes[data.damageType] || data.damageType || '';
+      data.damageTypeDisplay = localizeDamageType(data.damageType);
       
       // Calculate range display
       this._calculateRangeDisplay(data, actorData);
@@ -503,7 +496,7 @@ export class AndragathimaItem extends Item {
     const roll = await new Roll(`1d20 + ${damage}`).evaluate({async: true});
     
     // Get damage type label
-    const damageType = CONFIG.ANDRAGATHIMA.damageTypes[itemData.damageType] || itemData.damageType;
+    const damageType = localizeDamageType(itemData.damageType);
     
     // Build flavor text
     const flavor = `<div class="andragathima-chat-message">
