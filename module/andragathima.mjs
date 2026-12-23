@@ -1015,6 +1015,20 @@ function _tokenBorderBand() {
   }
 }
 
+/**
+ * Βγάζει το border-width στρογγυλά περιγράμματα; Αν ναι, τα δικά μας δαχτυλίδια
+ * πρέπει να είναι κι αυτά κύκλοι με την ίδια ακτίνα (μικρότερη πλευρά / 2),
+ * αλλιώς σε μη τετράγωνη εικόνα εμείς βγάζαμε έλλειψη κι εκείνο κύκλο.
+ */
+function _borderIsCircle() {
+  try {
+    return !!(game.modules?.get("border-width")?.active
+      && game.settings.get("border-width", "circleBorders"));
+  } catch (_) {
+    return false;
+  }
+}
+
 /* -------------------------------------------- */
 
 /**
@@ -1089,7 +1103,10 @@ async function updateTokenFearEffect(token, isFrightened) {
     // Get stroke shape from settings
     const strokeShape = game.settings.get("andragathima", "frightenedStrokeShape");
     const aspectRatio = tokenWidth / tokenHeight;
-    const isRoughlySquare = aspectRatio > 0.8 && aspectRatio < 1.2;
+    // Κύκλος όποτε βγάζει κύκλο και το περίγραμμα επιλογής - αλλιώς δεν θα
+    // συνέπιπταν ποτέ σε εικόνα που δεν είναι τετράγωνη.
+    const isRoughlySquare = _borderIsCircle()
+      || (aspectRatio > 0.8 && aspectRatio < 1.2);
 
     if (strokeShape === "rectangle") {
       stroke.drawRect(box.x - gap, box.y - gap, tokenWidth + gap * 2, tokenHeight + gap * 2);
@@ -1163,7 +1180,9 @@ async function updateTokenDeadStroke(token, isDead) {
 
     // Get stroke shape from settings
     const aspectRatio = tokenWidth / tokenHeight;
-    const isRoughlySquare = aspectRatio > 0.8 && aspectRatio < 1.2;
+    // Ίδιος κανόνας με τον κύκλο του φόβου: βλ. _borderIsCircle.
+    const isRoughlySquare = _borderIsCircle()
+      || (aspectRatio > 0.8 && aspectRatio < 1.2);
 
     if (strokeShape === "rectangle") {
       stroke.drawRect(box.x - gap, box.y - gap, tokenWidth + gap * 2, tokenHeight + gap * 2);
@@ -1414,6 +1433,48 @@ function _tokenRingRadius(box) {
 }
 
 /**
+ * Το κουτί που ζωγραφίζει στ' αλήθεια ο πυρήνας για την εικόνα του token, όπως
+ * το ξέρει το ίδιο το mesh - σε τοπικές συντεταγμένες του token.
+ *
+ * Μέχρι τώρα το υπολογίζαμε μόνοι μας από το αποτύπωμα, κι αυτό αγνοούσε το
+ * `texture.fit`. Με την προεπιλογή «contain» ο πυρήνας χωράει την εικόνα ΜΕΣΑ
+ * στο αποτύπωμα κρατώντας τις αναλογίες της: σε τετράγωνο κελί το αποτύπωμα
+ * είναι ήδη τετράγωνο όπως και η εικόνα, άρα δεν φαινόταν τίποτα. Σε εξάγωνο
+ * όμως - και ιδίως σε πλάσμα πάνω από ένα εξάγωνο - το αποτύπωμα ΔΕΝ είναι
+ * τετράγωνο, οπότε η εικόνα μπαίνει μικρότερη και κεντραρισμένη, με κενό γύρω.
+ *
+ * Εμείς ζωγραφίζαμε πάνω στο αποτύπωμα: το κόκκινο πέπλο των τραυμάτων έβγαινε
+ * τεντωμένο και μετατοπισμένο ως προς την εικόνα (το αντίγραφο στο κάτω μισό
+ * δεν κούμπωνε με το πάνω), και ο περιφερικός κύκλος έπεφτε σε έλλειψη επειδή
+ * το αποτύπωμα δεν ήταν τετράγωνο, ενώ το περίγραμμα επιλογής έμενε κύκλος.
+ *
+ * Ρωτάμε λοιπόν κατευθείαν το mesh. Ζει στο primary group, σε συντεταγμένες
+ * κόσμου, γι' αυτό αφαιρούμε τη θέση του εγγράφου· και λαμβάνουμε υπόψη το
+ * anchor, που δεν είναι υποχρεωτικά στο κέντρο.
+ *
+ * @returns {{width: number, height: number, centerX: number, centerY: number}|null}
+ *          null αν το mesh δεν είναι ακόμη έτοιμο - τότε γυρνάμε στον παλιό,
+ *          αναλυτικό υπολογισμό.
+ */
+function _tokenMeshBox(token) {
+  const mesh = token?.mesh;
+  const doc = token?.document;
+  if (!mesh || !doc || !mesh.texture?.valid) return null;
+
+  const width = Math.abs(mesh.width);
+  const height = Math.abs(mesh.height);
+  if (!(width > 0) || !(height > 0)) return null;
+
+  const ax = Number.isFinite(mesh.anchor?.x) ? mesh.anchor.x : 0.5;
+  const ay = Number.isFinite(mesh.anchor?.y) ? mesh.anchor.y : 0.5;
+  const centerX = mesh.x - doc.x + (0.5 - ax) * width;
+  const centerY = mesh.y - doc.y + (0.5 - ay) * height;
+  if (!Number.isFinite(centerX) || !Number.isFinite(centerY)) return null;
+
+  return { width, height, centerX, centerY };
+}
+
+/**
  * Πού ακριβώς είναι ζωγραφισμένη η εικόνα ενός token, σε τοπικές συντεταγμένες.
  *
  * Όλα τα overlays του συστήματος υπέθεταν κουτί `document.width * grid.size`
@@ -1461,6 +1522,23 @@ function _tokenDrawnBox(token) {
 
   const centerX = footW / 2;
   const centerY = footH / 2;
+
+  // Ο δρόμος που μετράει: ό,τι λέει το ίδιο το mesh. Ο υπολογισμός από εδώ και
+  // κάτω είναι το δίχτυ ασφαλείας, για όσο η εικόνα δεν έχει φορτώσει ακόμη.
+  const drawn = _tokenMeshBox(token);
+  if (drawn) {
+    const minSide = Math.min(drawn.width, drawn.height);
+    return {
+      x: drawn.centerX - drawn.width / 2,
+      y: drawn.centerY - drawn.height / 2,
+      width: drawn.width,
+      height: drawn.height,
+      centerX: drawn.centerX,
+      centerY: drawn.centerY,
+      size: minSide,
+      scale: minSide / TOKEN_REFERENCE_SIZE
+    };
+  }
 
   // Η κλίμακα της εικόνας. Το πρόσημο δηλώνει καθρέφτισμα, όχι μέγεθος.
   const sx = Math.abs(doc.texture?.scaleX ?? 1) || 1;
