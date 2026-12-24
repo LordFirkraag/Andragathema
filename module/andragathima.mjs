@@ -40,6 +40,10 @@ Hooks.once('init', async function() {
     // Το δίνουμε προς τα έξω ώστε το border-width να ζωγραφίζει τον κύκλο του
     // πάνω στην ίδια γεωμετρία με τα δικά μας overlays, αντί να την ξαναμαντεύει.
     tokenDrawnBox: _tokenDrawnBox,
+    // Για τα macro του Sequencer: ακτίνα σε pixel και μετατόπιση ως προς το
+    // κέντρο του αποτυπώματος, ώστε οι κύκλοι των εφέ να πέφτουν πάνω στο ίδιο
+    // δαχτυλίδι με τα overlays. Βλ. _tokenRing.
+    tokenRing: _tokenRing,
     // Διάδοση ήχου: εργαλείο στη μπάρα των templates, βλ. sound-tool.mjs
     sound: { ...soundApi, ...soundToolApi },
     config: ANDRAGATHIMA
@@ -1560,6 +1564,33 @@ function _tokenDrawnBox(token) {
     centerY: centerY + offY,
     size,
     scale: size / TOKEN_REFERENCE_SIZE
+  };
+}
+
+/**
+ * Το δαχτυλίδι του token, έτοιμο για macro του Sequencer.
+ *
+ * Τα macro έγραφαν `radius: token.document.width / 2` με `gridUnits: true`.
+ * Δύο λάθη μαζί: το `document.width` είναι το ΑΠΟΤΥΠΩΜΑ σε κελιά, όχι η εικόνα,
+ * και το `gridUnits` μετατρέπεται με ένα μόνο μέγεθος κελιού - σε εξαγωνικό
+ * πλέγμα όμως `sizeX ≠ sizeY`. Έτσι ο κύκλος του εφέ έβγαινε αλλού από τον
+ * κύκλο που βλέπει ο παίκτης, και η απόκλιση μεγάλωνε όσο μεγάλωνε το πλάσμα.
+ *
+ * Εδώ γυρνάμε καθαρά pixel. Το `offset` είναι ως προς το κέντρο του
+ * αποτυπώματος, γιατί εκεί κουμπώνει το `attachTo` του Sequencer, ενώ η εικόνα
+ * μπορεί να κάθεται αλλού μέσα στο αποτύπωμα (βλ. _tokenMeshBox).
+ *
+ * @returns {{radius: number, diameter: number, offset: {x: number, y: number}}}
+ */
+function _tokenRing(token) {
+  const box = _tokenDrawnBox(token);
+  const radius = _tokenRingRadius(box);
+  const footW = Number.isFinite(token?.w) && token.w > 0 ? token.w : box.width;
+  const footH = Number.isFinite(token?.h) && token.h > 0 ? token.h : box.height;
+  return {
+    radius,
+    diameter: radius * 2,
+    offset: { x: box.centerX - footW / 2, y: box.centerY - footH / 2 }
   };
 }
 
