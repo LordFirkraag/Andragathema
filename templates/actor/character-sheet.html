@@ -755,6 +755,7 @@
           <div class="magic-ability-item">
             <span class="magic-ability-name">{{localize 'ANDRAGATHIMA.MagicDegree'}}</span>
             <span class="magic-ability-score {{statusModifierClass system.magic.degree.statusMod}}">{{default system.magic.degree.totalValue system.magic.degree.value}}</span>
+            {{#if magicDegreeSpecs}}<span class="magic-degree-specs">({{magicDegreeSpecs}})</span>{{/if}}
           </div>
         </div>
         <div class="magic-elements-icons">

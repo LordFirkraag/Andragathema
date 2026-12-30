@@ -2778,6 +2778,20 @@ body .tooltip {
   text-align: left;
 }
 
+/* Ειδικεύσεις δίπλα στον Βαθμό μαγείας: «5 (Φωτιά +2, Κλήτευση +1)».
+   Πιο μικρές και πιο σβηστές από τον ίδιο τον βαθμό - είναι υποσημείωση, όχι
+   δεύτερος αριθμός που διεκδικεί το μάτι. Το αρνητικό περιθώριο ακυρώνει μέρος
+   από το gap των 20 px της γραμμής, ώστε η παρένθεση να κολλάει στον αριθμό
+   που επεξηγεί αντί να φαίνεται ξεκρέμαστη. */
+.andragathima .tab.magic .magic-degree-specs {
+  margin-left: -12px;
+  font-size: 0.95em;
+  color: var(--andragathima-text);
+  opacity: 0.75;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 /* Element Icons */
 .andragathima .tab.magic .magic-elements-icons {
   display: flex;

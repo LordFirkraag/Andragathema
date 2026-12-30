@@ -4,7 +4,7 @@ import { localizeDamageType } from "../helpers/damage-types.mjs";
 import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
 import { SheetStateMixin } from "../helpers/sheet-state.mjs";
 import { recycleItem, getRecycleBin, RecycleBinApplication } from "../helpers/recycle-bin.mjs";
-import { spellBaseDegree, spellDegreeBonus } from "../helpers/magic-degree.mjs";
+import { spellBaseDegree, spellDegreeBonus, degreeSpecialisations } from "../helpers/magic-degree.mjs";
 
 /**
  * Extend the basic ActorSheet for ΑΝΔΡΑΓΑΘΗΜΑ
@@ -4730,6 +4730,10 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
       context.system.magic.degree.effectiveValue = originalDegree + magicDegreeMod;
       context.system.magic.degree.statusMod = magicDegreeMod;
     }
+
+    // Οι ειδικεύσεις σε στοιχείο ή σχολή, για την παρένθεση δίπλα στον βαθμό.
+    // Κενό κείμενο όταν δεν υπάρχει καμία - τότε ούτε παρένθεση εμφανίζεται.
+    context.magicDegreeSpecs = degreeSpecialisations(this.actor).text;
   }
 
   /**

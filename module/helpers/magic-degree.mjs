@@ -59,6 +59,54 @@ export function spellDegreeBonus(actor, spellData) {
 }
 
 /**
+ * Τα τέσσερα στοιχεία, με τη σειρά που τα ξέρει και το φύλλο του ξορκιού.
+ * @type {Object<string, string>}
+ */
+const ELEMENT_LABELS = {
+  air: "ANDRAGATHIMA.ElementAir",
+  earth: "ANDRAGATHIMA.ElementEarth",
+  water: "ANDRAGATHIMA.ElementWater",
+  fire: "ANDRAGATHIMA.ElementFire"
+};
+
+/**
+ * Οι ειδικεύσεις που έχει πράγματι ο μάγος, έτοιμες για εμφάνιση.
+ *
+ * Μόνο οι μη μηδενικές: δώδεκα μηδενικά δίπλα στον Βαθμό μαγείας δεν θα έλεγαν
+ * τίποτα σε κανέναν. Αν δεν υπάρχει καμία, γυρνάει κενό κείμενο κι έτσι το
+ * φύλλο δεν δείχνει ούτε παρένθεση.
+ *
+ * @param {Actor} actor
+ * @returns {{list: Array<{label: string, value: number}>, text: string}}
+ */
+export function degreeSpecialisations(actor) {
+  const degree = actor?.system?.magic?.degree;
+  const list = [];
+  if (!degree) return { list, text: "" };
+
+  const collect = (specs, labels, localizeLabel) => {
+    if (!specs) return;
+    for (const [key, labelKey] of Object.entries(labels)) {
+      const value = Number(specs[key]) || 0;
+      if (!value) continue;
+      list.push({ label: localizeLabel(labelKey), value });
+    }
+  };
+
+  collect(degree.elements, ELEMENT_LABELS, (k) => game.i18n.localize(k));
+  collect(degree.schools, CONFIG?.ANDRAGATHIMA?.spellSchools ?? {},
+    (k) => game.i18n.localize(k));
+
+  // Το − είναι το τυπογραφικό μείον (U+2212), ίδιο με των κουμπιών του φύλλου,
+  // όχι η παύλα του πληκτρολογίου.
+  const text = list
+    .map(({ label, value }) => `${label} ${value > 0 ? "+" : "\u2212"}${Math.abs(value)}`)
+    .join(", ");
+
+  return { list, text };
+}
+
+/**
  * Ο Βαθμός μαγείας που ισχύει για το συγκεκριμένο ξόρκι, πριν μπει στη μέση η
  * ποινή −2 για στοιχείο που δεν κατέχει ο μάγος.
  *
