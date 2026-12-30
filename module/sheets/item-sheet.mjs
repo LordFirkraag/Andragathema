@@ -282,7 +282,7 @@ export class AndragathimaItemSheet extends SheetStateMixin(ItemSheet) {
     const effectiveDegree = this._calculateSpellDegree(spellData);
     
     if (effectiveDegree === 0) {
-      return "10 m/βαθμό";
+      return game.i18n.localize('ANDRAGATHIMA.TenMetresPerDegree');
     }
     
     const range = 10 * effectiveDegree;
@@ -308,7 +308,7 @@ export class AndragathimaItemSheet extends SheetStateMixin(ItemSheet) {
     }
     
     if (effectiveDegree === 0) {
-      return `${this._formatNumber(multiplier)} m/βαθμό`;
+      return `${this._formatNumber(multiplier)} ${game.i18n.localize('ANDRAGATHIMA.PerDegreeSuffix')}`;
     }
     
     const area = multiplier * effectiveDegree;

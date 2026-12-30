@@ -4195,9 +4195,10 @@ function getBestQuickWeapon(actor, useTargetNumbers) {
     if (system.range.text) {
       rangeText = system.range.text;
     } else {
-      if (system.range.short > 0) rangeText += `${system.range.short}μ`;
+      const m = game.i18n.localize('ANDRAGATHIMA.MetresShort');
+      if (system.range.short > 0) rangeText += `${system.range.short}${m}`;
       if (system.range.long > 0 && system.range.long !== system.range.short) {
-        rangeText += `/${system.range.long}μ`;
+        rangeText += `/${system.range.long}${m}`;
       }
     }
     
@@ -4691,7 +4692,9 @@ async function checkTorchDuration(token, currentTime) {
     for (const userId of owners) {
       const user = game.users.get(userId);
       if (user && user.active) {
-        ui.notifications.warn(`Ο δαυλός του ${token.name || token.actor.name} έσβησε και καταστράφηκε!`, 
+        ui.notifications.warn(game.i18n.format('ANDRAGATHIMA.TorchBurnedOut',
+          { name: token.name || token.actor.name }),
+          
           { permanent: false, userId: userId });
       }
     }

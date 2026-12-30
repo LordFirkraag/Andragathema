@@ -1652,8 +1652,8 @@ export class AndragathimaActor extends Actor {
     const speaker = ChatMessage.getSpeaker({actor: this});
     
     let flavor = label;
-    if (critical) flavor += " - ΚΑΙΡΙΟ ΠΛΗΓΜΑ!";
-    if (fumble) flavor += " - ΚΡΙΣΙΜΗ ΑΠΟΤΥΧΙΑ!";
+    if (critical) flavor += game.i18n.localize('ANDRAGATHIMA.CriticalHitSuffix');
+    if (fumble) flavor += game.i18n.localize('ANDRAGATHIMA.CriticalFailureSuffix');
     
     // Send to chat
     await roll.toMessage({

@@ -30,11 +30,11 @@ const DEFAULTS = {
 
 /** Τα πέντε ονόματα του κανόνα, για το μενού. */
 const NAMED_LEVELS = [
-  { value: 1, key: "Ψίθυρος" },
-  { value: 4, key: "Κουβέντα" },
-  { value: 5, key: "Φασαρία" },
-  { value: 7, key: "Σαματάς" },
-  { value: 9, key: "Χαλασμός" }
+  { value: 1, key: "ANDRAGATHIMA.SoundLevelWhisper" },
+  { value: 4, key: "ANDRAGATHIMA.SoundLevelTalk" },
+  { value: 5, key: "ANDRAGATHIMA.SoundLevelNoise" },
+  { value: 7, key: "ANDRAGATHIMA.SoundLevelRacket" },
+  { value: 9, key: "ANDRAGATHIMA.SoundLevelUproar" }
 ];
 
 let _labelLayer = null;
@@ -64,7 +64,7 @@ async function removeSource() {
 
 function armPlacement() {
   _armed = true;
-  ui.notifications?.info("Κάνε κλικ στη σκηνή για να τοποθετήσεις την πηγή του ήχου.");
+  ui.notifications?.info(game.i18n.localize("ANDRAGATHIMA.SoundClickToPlace"));
 }
 
 /* -------------------------------------------- */
@@ -105,7 +105,7 @@ export function refresh() {
     clearField();
     clearLabels();
     console.error("ANDRAGATHIMA | ο υπολογισμός του ήχου απέτυχε", err);
-    ui.notifications?.error("Ο υπολογισμός του ήχου απέτυχε. Δες την κονσόλα.");
+    ui.notifications?.error(game.i18n.localize("ANDRAGATHIMA.SoundComputeFailed"));
   } finally {
     guardSet(null);
   }
@@ -123,8 +123,7 @@ function refreshOnLoad() {
     guardSet(null);
     if (getSource()) {
       ui.notifications?.warn(
-        "Ο προηγούμενος υπολογισμός ήχου δεν ολοκληρώθηκε, οπότε η πηγή δεν "
-        + "ζωγραφίστηκε. Σβήσε την με τη γόμα, ή ρίξε την Ένταση από τις Ρυθμίσεις."
+        game.i18n.localize("ANDRAGATHIMA.SoundPreviousIncomplete")
       );
     }
     return;
@@ -208,7 +207,7 @@ function listenerBonus(actor) {
 export function openConfig() {
   const src = getSource();
   if (!src) {
-    ui.notifications?.warn("Τοποθέτησε πρώτα μια πηγή ήχου.");
+    ui.notifications?.warn(game.i18n.localize("ANDRAGATHIMA.SoundPlaceSourceFirst"));
     return;
   }
 
@@ -222,58 +221,52 @@ export function openConfig() {
     const named = NAMED_LEVELS.find(n => n.value === e.step);
     const metres = e.metres >= 1000 ? `${e.metres / 1000} km` : `${e.metres} m`;
     const sel = e.step === src.intensity ? " selected" : "";
-    return `<option value="${e.step}"${sel}>${e.step} — ${metres}${named ? ` (${named.key})` : ""}</option>`;
+    return `<option value="${e.step}"${sel}>${e.step} — ${metres}${named ? ` (${game.i18n.localize(named.key)})` : ""}</option>`;
   }).join("");
 
   const content = `
     <form class="andragathima-sound-config">
       <div class="form-group">
-        <label>Ένταση</label>
+        <label>${game.i18n.localize("ANDRAGATHIMA.SoundIntensity")}</label>
         <select name="intensity">${scaleRows}</select>
       </div>
       <p class="notes andragathima-sound-wide" style="${(src.intensity ?? 0) >= 10 ? "" : "display:none"}">
         <i class="fas fa-triangle-exclamation"></i>
-        Οι Εντάσεις 10-12 ακούγονται ουσιαστικά <b>παντού</b> και δεν ταιριάζουν
-        στο μοντέλο: σε αποστάσεις χιλιομέτρων κουμαντάρουν ο άνεμος, η
-        θερμοκρασιακή διαβάθμιση και το ανάγλυφο (±20 dB), και η ατμοσφαιρική
-        απορρόφηση που δεν υπολογίζουμε τρώει ως εφτά σκαλιά. Καλύτερα ως
-        αφήγηση — «το ακούει όλη η κοιλάδα» — παρά ως πεδίο.
+        ${game.i18n.localize("ANDRAGATHIMA.SoundIntensityWarning")}
       </p>
       <div class="form-group">
-        <label>Τροποποιητές πηγής</label>
+        <label>${game.i18n.localize("ANDRAGATHIMA.SoundSourceMods")}</label>
         <input type="number" name="sourceMod" value="${src.sourceMod ?? 0}" step="1"/>
       </div>
-      <p class="notes">Μέγεθος πάνω/κάτω από το Μέσο ±1 ανά βήμα ·
-         προσεκτική κίνηση −1 · αθόρυβος με κανονική ταχύτητα −2 ·
-         έδαφος: χώμα −1, χαλίκι +2, νερό +3.</p>
+      <p class="notes">${game.i18n.localize("ANDRAGATHIMA.SoundSourceModsNote")}</p>
       <div class="form-group">
-        <label>Περιβάλλον</label>
+        <label>${game.i18n.localize("ANDRAGATHIMA.SoundEnvironment")}</label>
         <select name="envMod">
-          <option value="1"${src.envMod === 1 ? " selected" : ""}>+1 Νεκρική σιγή, ήχος πάνω από νερό</option>
-          <option value="0"${(src.envMod ?? 0) === 0 ? " selected" : ""}>0 Ήσυχα</option>
-          <option value="-1"${src.envMod === -1 ? " selected" : ""}>−1 Αεράκι, ρυάκι, ζώα</option>
-          <option value="-2"${src.envMod === -2 ? " selected" : ""}>−2 Δυνατός άνεμος, βροχή</option>
-          <option value="-3"${src.envMod === -3 ? " selected" : ""}>−3 Γεμάτη ταβέρνα, καταιγίδα, καταρράκτης</option>
-          <option value="-5"${src.envMod === -5 ? " selected" : ""}>−5 Αγορά, μάχη γύρω σου</option>
+          <option value="1"${src.envMod === 1 ? " selected" : ""}>${game.i18n.localize("ANDRAGATHIMA.SoundEnvPlus1")}</option>
+          <option value="0"${(src.envMod ?? 0) === 0 ? " selected" : ""}>${game.i18n.localize("ANDRAGATHIMA.SoundEnvZero")}</option>
+          <option value="-1"${src.envMod === -1 ? " selected" : ""}>${game.i18n.localize("ANDRAGATHIMA.SoundEnvMinus1")}</option>
+          <option value="-2"${src.envMod === -2 ? " selected" : ""}>${game.i18n.localize("ANDRAGATHIMA.SoundEnvMinus2")}</option>
+          <option value="-3"${src.envMod === -3 ? " selected" : ""}>${game.i18n.localize("ANDRAGATHIMA.SoundEnvMinus3")}</option>
+          <option value="-5"${src.envMod === -5 ? " selected" : ""}>${game.i18n.localize("ANDRAGATHIMA.SoundEnvMinus5")}</option>
         </select>
       </div>
       <div class="form-group">
-        <label>Βαριές δονήσεις</label>
+        <label>${game.i18n.localize("ANDRAGATHIMA.SoundVibration")}</label>
         <input type="checkbox" name="vibration" ${src.vibration ? "checked" : ""}/>
       </div>
-      <p class="notes">Αξίνες, σκαψίματα, στρατός που βαδίζει: η πέτρα μετράει −4 αντί για −8.</p>
+      <p class="notes">${game.i18n.localize("ANDRAGATHIMA.SoundVibrationNote")}</p>
       <button type="button" class="andragathima-sound-apply">
-        <i class="fas fa-check"></i> Εφαρμογή
+        <i class="fas fa-check"></i> ${game.i18n.localize("ANDRAGATHIMA.SoundApply")}
       </button>
     </form>`;
 
   _configApp = new Dialog({
-    title: "Πηγή ήχου",
+    title: game.i18n.localize("ANDRAGATHIMA.SoundSourceTitle"),
     content,
     buttons: {
       remove: {
         icon: '<i class="fas fa-trash"></i>',
-        label: "Αφαίρεση",
+        label: game.i18n.localize("ANDRAGATHIMA.SoundSourceRemove"),
         callback: async () => {
           await removeSource();
           refresh();
@@ -281,7 +274,7 @@ export function openConfig() {
       },
       close: {
         icon: '<i class="fas fa-xmark"></i>',
-        label: "Κλείσιμο"
+        label: game.i18n.localize("ANDRAGATHIMA.SoundSourceClose")
       }
     },
     default: "close",
@@ -366,7 +359,7 @@ function addTools(controls) {
   const tools = [
     {
       name: TOOL,
-      title: "Πηγή ήχου — κλικ εδώ, μετά κλικ στη σκηνή",
+      title: game.i18n.localize("ANDRAGATHIMA.SoundToolPlace"),
       icon: "fas fa-volume-high",
       button: true,
       visible: true,
@@ -375,7 +368,7 @@ function addTools(controls) {
     },
     {
       name: `${TOOL}-config`,
-      title: "Ρυθμίσεις πηγής ήχου",
+      title: game.i18n.localize("ANDRAGATHIMA.SoundToolSettings"),
       icon: "fas fa-sliders",
       button: true,
       visible: true,
@@ -384,7 +377,7 @@ function addTools(controls) {
     },
     {
       name: `${TOOL}-clear`,
-      title: "Σβήσιμο ήχου",
+      title: game.i18n.localize("ANDRAGATHIMA.SoundToolClear"),
       icon: "fas fa-eraser",
       button: true,
       visible: true,

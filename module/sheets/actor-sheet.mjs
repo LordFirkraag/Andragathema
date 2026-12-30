@@ -1,6 +1,6 @@
 import { AndragathimaRoll } from "../helpers/dice.mjs";
 import { combineEffectBonus, getWeaponEffectBonuses } from "../helpers/stacking.mjs";
-import { localizeDamageType } from "../helpers/damage-types.mjs";
+import { localizeDamageType, toGenitive } from "../helpers/damage-types.mjs";
 import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
 import { SheetStateMixin } from "../helpers/sheet-state.mjs";
 import { recycleItem, getRecycleBin, RecycleBinApplication } from "../helpers/recycle-bin.mjs";
@@ -373,10 +373,12 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
     // Provide safe fallback to hardcoded values if localization fails
     try {
       const localizedName = sizeKey ? game.i18n.localize(sizeKey) : game.i18n.localize("ANDRAGATHIMA.SizeMedium");
-      context.currentSizeName = localizedName && typeof localizedName === 'string' ? localizedName : 'Μέσο';
+      context.currentSizeName = localizedName && typeof localizedName === 'string'
+        ? localizedName
+        : game.i18n.localize('ANDRAGATHIMA.SizeMedium');
     } catch (e) {
       console.warn('Failed to localize size name for NPC:', e);
-      context.currentSizeName = 'Μέσο';
+      context.currentSizeName = game.i18n.localize('ANDRAGATHIMA.SizeMedium');
     }
     
     // Ensure displayTitle is always a string, never an object
@@ -1118,15 +1120,9 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
 
       // Check if either base or specialized is invulnerable
       if (baseResistance === '*' || specializedValue === '*') {
-        // Convert to genitive case for proper Greek grammar
-        let resistanceLabel = dataset.resistanceLabel;
-        if (resistanceLabel.includes('Διάτρηση')) resistanceLabel = resistanceLabel.replace('Διάτρηση', 'Διάτρησης');
-        if (resistanceLabel.includes('Τομή')) resistanceLabel = resistanceLabel.replace('Τομή', 'Τομής');
-        if (resistanceLabel.includes('Κρούση')) resistanceLabel = resistanceLabel.replace('Κρούση', 'Κρούσης');
-        if (resistanceLabel.includes('Φωτιά')) resistanceLabel = resistanceLabel.replace('Φωτιά', 'Φωτιάς');
-        if (resistanceLabel.includes('Κρύο')) resistanceLabel = resistanceLabel.replace('Κρύο', 'Κρύου');
-        if (resistanceLabel.includes('Ηλεκτρισμός')) resistanceLabel = resistanceLabel.replace('Ηλεκτρισμός', 'Ηλεκτρισμού');
-        if (resistanceLabel.includes('Οξύ')) resistanceLabel = resistanceLabel.replace('Οξύ', 'Οξέος');
+        // Γενική πτώση για σωστά ελληνικά. Ήταν επτά χειρόγραφα replace με τις
+        // λέξεις καρφωμένες στον κώδικα, σε δύο αντίγραφα· βλ. toGenitive.
+        const resistanceLabel = toGenitive(dataset.resistanceLabel);
 
         const messageContent = `
           <div class="andragathima-roll">
@@ -1153,15 +1149,9 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
 
       const totalModifier = (parseInt(baseResistance) || 0) + (parseInt(specializedValue) || 0);
 
-      // Convert to genitive case for proper Greek grammar
-      let resistanceLabel = dataset.resistanceLabel;
-      if (resistanceLabel.includes('Διάτρηση')) resistanceLabel = resistanceLabel.replace('Διάτρηση', 'Διάτρησης');
-      if (resistanceLabel.includes('Τομή')) resistanceLabel = resistanceLabel.replace('Τομή', 'Τομής');
-      if (resistanceLabel.includes('Κρούση')) resistanceLabel = resistanceLabel.replace('Κρούση', 'Κρούσης');
-      if (resistanceLabel.includes('Φωτιά')) resistanceLabel = resistanceLabel.replace('Φωτιά', 'Φωτιάς');
-      if (resistanceLabel.includes('Κρύο')) resistanceLabel = resistanceLabel.replace('Κρύο', 'Κρύου');
-      if (resistanceLabel.includes('Ηλεκτρισμός')) resistanceLabel = resistanceLabel.replace('Ηλεκτρισμός', 'Ηλεκτρισμού');
-      if (resistanceLabel.includes('Οξύ')) resistanceLabel = resistanceLabel.replace('Οξύ', 'Οξέος');
+      // Γενική πτώση για σωστά ελληνικά. Ήταν επτά χειρόγραφα replace με τις
+      // λέξεις καρφωμένες στον κώδικα, σε δύο αντίγραφα· βλ. toGenitive.
+      const resistanceLabel = toGenitive(dataset.resistanceLabel);
 
       return await AndragathimaRoll.basicRoll({
         label: `${game.i18n.localize('ANDRAGATHIMA.ResistanceRoll')} ${resistanceLabel}`,
@@ -1344,15 +1334,13 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
       damageTypeDisplay
     });
     
-    // Convert damage type to genitive case for proper Greek grammar
-    let damageTypeGenitive = damageTypeDisplay;
-    if (damageTypeGenitive.includes('Τομή')) damageTypeGenitive = damageTypeGenitive.replace('Τομή', 'Τομής');
-    if (damageTypeGenitive.includes('Διάτρηση')) damageTypeGenitive = damageTypeGenitive.replace('Διάτρηση', 'Διάτρησης');
-    if (damageTypeGenitive.includes('Κρούση')) damageTypeGenitive = damageTypeGenitive.replace('Κρούση', 'Κρούσης');
+    // Γενική πτώση για σωστά ελληνικά· βλ. toGenitive στο damage-types.mjs.
+    const damageTypeGenitive = toGenitive(damageTypeDisplay);
     
     // Target numbers toggle only affects display, calculations remain the same
     return await AndragathimaRoll.basicRoll({
-      label: `${weaponData.name} - Ζημιά ${damageTypeGenitive}`,
+      label: game.i18n.format('ANDRAGATHIMA.RollLabelWeaponDamage',
+        { weapon: weaponData.name, type: damageTypeGenitive }),
       modifier: modifier,
       targetNumber: 11,
       actor: this.actor
@@ -1465,10 +1453,12 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
       if (totalExperienceCost > 0 || experienceRefund > 0) {
         let message = '';
         if (experienceRefund > 0) {
-          message += `Αφαιρέθηκαν δεξιότητες παλιού γένους (Επιστροφή: ${experienceRefund} πόντοι). `;
+          message += game.i18n.format('ANDRAGATHIMA.GenusSkillsRemoved',
+        { points: experienceRefund });
         }
         if (totalExperienceCost > 0) {
-          message += `Εφαρμόστηκαν δεξιότητες νέου γένους (Κόστος: ${totalExperienceCost} πόντοι).`;
+          message += game.i18n.format('ANDRAGATHIMA.GenusSkillsApplied',
+        { points: totalExperienceCost });
         }
         ui.notifications.info(message);
       }
@@ -3187,7 +3177,8 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
     
     if (system.weight) {
       const totalWeight = system.weight * (system.quantity || 1);
-      tooltip += `\nΒάρος: ${this._formatNumber(totalWeight)} kg`;
+      tooltip += `\n${game.i18n.format('ANDRAGATHIMA.WeightWithValue',
+        { weight: this._formatNumber(totalWeight) })}`;
     }
     
     return tooltip;
@@ -3242,9 +3233,11 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
         if (elements.length === 1) {
           elementText = elements[0];
         } else if (elements.length === 2) {
-          elementText = elements.join(' και ');
+          elementText = elements.join(game.i18n.localize('ANDRAGATHIMA.ListConjunction'));
         } else {
-          elementText = elements.slice(0, -1).join(', ') + ' και ' + elements[elements.length - 1];
+          elementText = elements.slice(0, -1).join(game.i18n.localize('ANDRAGATHIMA.ListSeparator'))
+          + game.i18n.localize('ANDRAGATHIMA.ListConjunction')
+          + elements[elements.length - 1];
         }
         firstLine.push(elementText);
       }
@@ -4103,7 +4096,7 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
     const areaLabel = game.i18n.localize(labelKey);
 
     if (effectiveDegree === 0) {
-      return `${areaLabel} ${this._formatNumber(multiplier)} m/βαθμό`;
+      return `${areaLabel} ${this._formatNumber(multiplier)} ${game.i18n.localize('ANDRAGATHIMA.PerDegreeSuffix')}`;
     }
 
     const area = multiplier * effectiveDegree;
@@ -4196,11 +4189,11 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
     if (isLocked) {
       lockImage.attr('src', 'systems/andragathima/assets/lock.png');
       lockImage.attr('alt', 'Locked');
-      lockButton.attr('title', 'Ξεκλείδωμα');
+      lockButton.attr('title', game.i18n.localize('ANDRAGATHIMA.Unlock'));
     } else {
       lockImage.attr('src', 'systems/andragathima/assets/unlock.png');
       lockImage.attr('alt', 'Unlocked');
-      lockButton.attr('title', 'Κλείδωμα');
+      lockButton.attr('title', game.i18n.localize('ANDRAGATHIMA.Lock'));
     }
     
     lockButton.attr('data-locked', isLocked.toString());

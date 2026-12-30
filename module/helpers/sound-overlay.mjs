@@ -48,7 +48,7 @@ export function clear() {
 export function show(opts = {}) {
   if (!game.user.isGM) return null;
   if (!canvas?.ready) {
-    ui.notifications?.warn("Ο καμβάς δεν είναι έτοιμος.");
+    ui.notifications?.warn(game.i18n.localize("ANDRAGATHIMA.SoundCanvasNotReady"));
     return null;
   }
 
@@ -56,7 +56,7 @@ export function show(opts = {}) {
   if (x === undefined || y === undefined) {
     const token = canvas.tokens?.controlled?.[0];
     if (!token) {
-      ui.notifications?.warn("Διάλεξε ένα token ή δώσε x/y.");
+      ui.notifications?.warn(game.i18n.localize("ANDRAGATHIMA.SoundPickTokenOrCoords"));
       return null;
     }
     x = token.center.x;
@@ -281,7 +281,7 @@ export const soundApi = {
   /** Βάφει έναν τοίχο με υλικό: setMaterial(wall, "iron") */
   async setMaterial(wall, material) {
     if (!(material in WALL_MATERIALS)) {
-      ui.notifications?.error(`Άγνωστο υλικό: ${material}`);
+      ui.notifications?.error(game.i18n.format("ANDRAGATHIMA.SoundUnknownMaterial", { material }));
       return;
     }
     const doc = wall.document ?? wall;
@@ -293,10 +293,11 @@ export const soundApi = {
   async setMaterialOnSelected(material) {
     const walls = canvas.walls?.controlled ?? [];
     if (!walls.length) {
-      ui.notifications?.warn("Δεν υπάρχουν επιλεγμένοι τοίχοι.");
+      ui.notifications?.warn(game.i18n.localize("ANDRAGATHIMA.SoundNoWallsSelected"));
       return;
     }
     for (const w of walls) await this.setMaterial(w, material);
-    ui.notifications?.info(`${walls.length} τοίχοι → ${material}`);
+    ui.notifications?.info(game.i18n.format("ANDRAGATHIMA.SoundWallsSet",
+      { count: walls.length, material }));
   }
 };

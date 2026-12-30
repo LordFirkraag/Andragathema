@@ -212,7 +212,8 @@ export class AndragathimaRoll {
     modifier += options.bonus || 0;
     
     const result = await this.basicRoll({
-      label: `Ζημιά (${localizeDamageType(damageType)})`,
+      label: game.i18n.format('ANDRAGATHIMA.RollLabelDamage',
+        { type: localizeDamageType(damageType) }),
       modifier,
       targetNumber: options.targetNumber || 11,
       actor
@@ -236,7 +237,8 @@ export class AndragathimaRoll {
     const modifier = actorData.resistances[damageType].value || 0;
     
     return this.basicRoll({
-      label: `Άμυνα (${localizeDamageType(damageType)})`,
+      label: game.i18n.format('ANDRAGATHIMA.RollLabelResistance',
+        { type: localizeDamageType(damageType) }),
       modifier,
       targetNumber: options.targetNumber || 11,
       actor
@@ -271,7 +273,8 @@ export class AndragathimaRoll {
     };
     
     return this.basicRoll({
-      label: `Ζαριά Αποφυγής: ${saveLabels[saveType]}`,
+      label: game.i18n.format('ANDRAGATHIMA.RollLabelSave',
+        { save: saveLabels[saveType] }),
       modifier,
       targetNumber: options.targetNumber || 11,
       actor

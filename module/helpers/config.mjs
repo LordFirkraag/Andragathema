@@ -714,7 +714,7 @@ ANDRAGATHIMA.statusEffects = [
       "andragathima": {
         "exhaustionLevel": 2,
         "mutualExclusion": ["fatigued", "exhausted", "depleted"],
-        "speedNote": "(Δεν μπορεί να τρέξει)"
+        "speedNote": "ANDRAGATHIMA.CannotRunNote"
       }
     }
   },
