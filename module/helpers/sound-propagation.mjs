@@ -164,11 +164,16 @@ export function wallSoundPenalty(doc, { vibration = false } = {}) {
   } else if (sense === SENSE_NONE) {
     // Ρητή εντολή του Κριτή: ο ήχος περνάει. Ισχύει και για πόρτες.
     penalty = 0;
-  } else if (doc.door === DOOR_SECRET) {
-    penalty = WALL_MATERIALS.secret;
-  } else if (doc.door === DOOR_DOOR) {
+  } else if (doc.door === DOOR_SECRET || doc.door === DOOR_DOOR) {
     // Η ανοιχτή πόρτα δεν εμποδίζει τίποτα· η κλειδωμένη είναι απλώς κλειστή.
-    penalty = (doc.ds === DS_OPEN) ? 0 : doorPenalty(doc.doorSound);
+    //
+    // Ο έλεγχος για ανοιχτή γινόταν μόνο στην κανονική πόρτα: η μυστική
+    // μετρούσε −5 ακόμη κι όταν ήταν ορθάνοιχτη, επειδή ο κλάδος της έμπαινε
+    // πρώτος και δεν κοίταζε καθόλου το ds. Μια ανοιχτή μυστική πόρτα όμως
+    // είναι μια τρύπα στον τοίχο, όπως κάθε άλλη ανοιχτή πόρτα.
+    if (doc.ds === DS_OPEN) penalty = 0;
+    else if (doc.door === DOOR_SECRET) penalty = WALL_MATERIALS.secret;
+    else penalty = doorPenalty(doc.doorSound);
   } else {
     if (sense === SENSE_LIMITED) penalty = WALL_MATERIALS.curtain;
     else penalty = WALL_MATERIALS.stone;
