@@ -2,6 +2,7 @@ import { WEAPON_DAMAGE_TYPES } from "../helpers/damage-types.mjs";
 
 import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
 import { SheetStateMixin } from "../helpers/sheet-state.mjs";
+import { spellBaseDegree } from "../helpers/magic-degree.mjs";
 
 /**
  * Extend the basic ItemSheet for ΑΝΔΡΑΓΑΘΗΜΑ
@@ -378,7 +379,8 @@ export class AndragathimaItemSheet extends SheetStateMixin(ItemSheet) {
       return 0; // No actor context
     }
     
-    const magicDegree = actor.system.magic?.degree?.value || 0;
+    // Με τις ειδικεύσεις στοιχείου/σχολής μέσα. Βλ. magic-degree.mjs.
+    const magicDegree = spellBaseDegree(actor, spellData);
     
     if (magicDegree === 0) {
       return 0;

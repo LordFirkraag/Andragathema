@@ -51,6 +51,25 @@ export class AndragathimaActiveEffectSheet extends SheetStateMixin(FormApplicati
     
     // Prepare status effects list
     context.statusEffects = CONFIG.ANDRAGATHIMA.statusEffects;
+
+    // Οι ειδικεύσεις του Βαθμού μαγείας, φτιαγμένες εδώ κι όχι γραμμένες στο
+    // χέρι μέσα στο template: είναι δώδεκα επιλογές, και όποιος προσθέσει αύριο
+    // σχολή στο CONFIG θα την έβρισκε αλλιώς να λείπει μόνο από εδώ.
+    context.magicDegreeElements = Object.entries({
+      air: "ANDRAGATHIMA.ElementAir",
+      earth: "ANDRAGATHIMA.ElementEarth",
+      water: "ANDRAGATHIMA.ElementWater",
+      fire: "ANDRAGATHIMA.ElementFire"
+    }).map(([key, labelKey]) => ({
+      key: `system.magic.degree.elements.${key}`,
+      label: game.i18n.localize(labelKey)
+    }));
+
+    context.magicDegreeSchools = Object.entries(CONFIG.ANDRAGATHIMA.spellSchools ?? {})
+      .map(([key, labelKey]) => ({
+        key: `system.magic.degree.schools.${key}`,
+        label: game.i18n.localize(labelKey)
+      }));
     
     // Process the effect's statuses for checkboxes
     if (context.effect.statuses && Array.isArray(context.effect.statuses)) {

@@ -4,6 +4,7 @@ import { localizeDamageType } from "../helpers/damage-types.mjs";
 import { getEffectChangeLabel } from "../helpers/effect-labels.mjs";
 import { SheetStateMixin } from "../helpers/sheet-state.mjs";
 import { recycleItem, getRecycleBin, RecycleBinApplication } from "../helpers/recycle-bin.mjs";
+import { spellBaseDegree, spellDegreeBonus } from "../helpers/magic-degree.mjs";
 
 /**
  * Extend the basic ActorSheet for ΑΝΔΡΑΓΑΘΗΜΑ
@@ -3293,7 +3294,9 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
         case 'ranged':
           // Calculate the actual range for ranged spells
           if (this.actor) {
-            const magicDegree = this.actor.system.magic?.degree?.value || 0;
+            // Με τις ειδικεύσεις μέσα: ένας μάγος μπορεί να έχει βαθμό μόνο
+            // για ένα στοιχείο ή μία σχολή. Βλ. magic-degree.mjs.
+            const magicDegree = spellBaseDegree(this.actor, system);
             if (magicDegree > 0) {
               // Get available elements using the same logic as the rest of the system
               const availableElements = this._getAvailableElements(this.actor);
@@ -3989,7 +3992,9 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
    * This centralizes the logic for determining if a spell has matching elements
    */
   _calculateSpellDegreeForTooltip(spell) {
-    const magicDegree = this.actor.system.magic?.degree?.value || 0;
+    // Ο γενικός βαθμός συν ό,τι δίνουν οι ειδικεύσεις στο στοιχείο ή τη σχολή
+    // αυτού του ξορκιού. Βλ. magic-degree.mjs.
+    const magicDegree = spellBaseDegree(this.actor, spell.system);
     
     if (magicDegree === 0) {
       return 0;
@@ -4022,7 +4027,12 @@ export class AndragathimaActorSheet extends SheetStateMixin(ActorSheet) {
    */
   _checkSpellRequirements(spell, context = null) {
     const systemData = context?.system || this.actor.system;
-    const magicDegree = systemData.magic?.degree?.effectiveValue || systemData.magic?.degree?.value || 0;
+    // Το πρόσθετο της ειδίκευσης μπαίνει ΠΡΙΝ από τον έλεγχο για μηδέν: όποιος
+    // έχει βαθμό μόνο στη φωτιά έχει κάθε δικαίωμα να ρίξει ξόρκι φωτιάς,
+    // ακόμη κι αν ο γενικός του βαθμός είναι 0.
+    const magicDegree = (systemData.magic?.degree?.effectiveValue
+      || systemData.magic?.degree?.value || 0)
+      + spellDegreeBonus(this.actor, spell.system);
     const magicLevel = systemData.magic?.level?.effectiveValue || systemData.magic?.level?.value || 0;
     const intelligenceCoefficient = systemData.abilities?.eyf?.mod || 0;
     const spellLevel = spell.system.level || 1;

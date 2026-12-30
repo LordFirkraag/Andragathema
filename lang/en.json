@@ -565,6 +565,8 @@
     "EffectSheetSpeed": "Speed",
     "EffectSheetMageLevel": "Mage level",
     "EffectSheetMagicDegree": "Magic rank",
+    "EffectSheetMagicDegreeByElement": "Magic rank per element",
+    "EffectSheetMagicDegreeBySchool": "Magic rank per school",
     "EffectLabelMovementSpeed": "Movement speed",
     "EffectLabelCanRun": "Can run",
     "EffectLabelSpeedMultiplier": "Speed multiplier",

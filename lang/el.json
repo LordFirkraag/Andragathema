@@ -565,6 +565,8 @@
     "EffectSheetSpeed": "Ταχύτητα",
     "EffectSheetMageLevel": "Επίπεδο μάγου",
     "EffectSheetMagicDegree": "Βαθμός μαγείας",
+    "EffectSheetMagicDegreeByElement": "Βαθμός μαγείας ανά στοιχείο",
+    "EffectSheetMagicDegreeBySchool": "Βαθμός μαγείας ανά σχολή",
     "EffectLabelMovementSpeed": "Ταχύτητα κίνησης",
     "EffectLabelCanRun": "Δυνατότητα τρεξίματος",
     "EffectLabelSpeedMultiplier": "Πολλαπλασιαστής ταχύτητας",

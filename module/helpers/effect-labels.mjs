@@ -13,6 +13,42 @@ const L = (key) => game.i18n.localize(`ANDRAGATHIMA.${key}`);
 const asModifier = (key) => `${L(key)} (${L('Modifier').toLowerCase()})`;
 
 /**
+ * Τα τέσσερα στοιχεία, με τη σειρά που τα ξέρει και το φύλλο του ξορκιού.
+ * @type {Object<string, string>}
+ */
+const ELEMENT_KEYS = {
+  air: 'ElementAir',
+  earth: 'ElementEarth',
+  water: 'ElementWater',
+  fire: 'ElementFire'
+};
+
+/**
+ * Οι ειδικεύσεις του Βαθμού μαγείας, ως εγγραφές του χάρτη.
+ *
+ * Φτιάχνονται με βρόχο αντί να γραφτούν στο χέρι: είναι δώδεκα, και κάθε νέο
+ * στοιχείο ή σχολή θα έπρεπε αλλιώς να θυμηθεί κανείς να το προσθέσει και εδώ.
+ * Η σχολή τη διαβάζουμε κατευθείαν από το CONFIG, που είναι ήδη η πηγή της
+ * αλήθειας για το dropdown του ξορκιού.
+ */
+function magicDegreeSpecialisations() {
+  const out = {};
+  const degree = L('EffectSheetMagicDegree');
+
+  for (const [key, labelKey] of Object.entries(ELEMENT_KEYS)) {
+    out[`system.magic.degree.elements.${key}`] = `${degree} (${L(labelKey)})`;
+  }
+
+  const schools = CONFIG?.ANDRAGATHIMA?.spellSchools ?? {};
+  for (const [key, labelKey] of Object.entries(schools)) {
+    const name = game.i18n.localize(labelKey);
+    out[`system.magic.degree.schools.${key}`] = `${degree} (${name})`;
+  }
+
+  return out;
+}
+
+/**
  * Ο χάρτης είναι η ένωση όσων χρειάζονται και τα δύο φύλλα. Κλειδιά που δεν
  * ισχύουν για ένα φύλλο απλώς δεν εμφανίζονται ποτέ εκεί.
  * @returns {Object<string, string>}
@@ -81,7 +117,10 @@ function buildLabelMap() {
     'system.other.canRun': L('EffectLabelCanRun'),
     'system.other.speedMultiplier': L('EffectLabelSpeedMultiplier'),
     'system.magic.level.value': L('EffectSheetMageLevel'),
-    'system.magic.degree.value': L('EffectSheetMagicDegree')
+    'system.magic.degree.value': L('EffectSheetMagicDegree'),
+
+    // Ειδικεύσεις: βαθμός μόνο για ένα στοιχείο ή μία σχολή.
+    ...magicDegreeSpecialisations()
   };
 }
 

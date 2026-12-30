@@ -65,6 +65,17 @@
                 <option value="system.combat.globalBonus" {{#if (eq change.key "system.combat.globalBonus")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.EffectSheetGlobalBonus'}}</option>
                 <option value="system.combat.luckBonus" {{#if (eq change.key "system.combat.luckBonus")}}selected{{/if}}>{{localize 'ANDRAGATHIMA.EffectSheetLuckBonus'}}</option>
               </optgroup>
+              {{!-- Ειδικεύσεις: βαθμός μόνο για ένα στοιχείο ή μία σχολή --}}
+              <optgroup label="{{localize 'ANDRAGATHIMA.EffectSheetMagicDegreeByElement'}}">
+                {{#each @root.magicDegreeElements as |opt|}}
+                  <option value="{{opt.key}}" {{#if (eq change.key opt.key)}}selected{{/if}}>{{opt.label}}</option>
+                {{/each}}
+              </optgroup>
+              <optgroup label="{{localize 'ANDRAGATHIMA.EffectSheetMagicDegreeBySchool'}}">
+                {{#each @root.magicDegreeSchools as |opt|}}
+                  <option value="{{opt.key}}" {{#if (eq change.key opt.key)}}selected{{/if}}>{{opt.label}}</option>
+                {{/each}}
+              </optgroup>
             </select>
             
             <select name="changes.{{index}}.mode" class="effect-mode">
