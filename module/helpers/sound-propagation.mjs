@@ -174,7 +174,10 @@ export function wallSoundPenalty(doc, { vibration = false } = {}) {
     else penalty = WALL_MATERIALS.stone;
   }
 
-  // Βαριές δονήσεις μέσα στην πέτρα: ο πέτρινος τοίχος μετράει −4 αντί για −8.
+  // Βαριές δονήσεις μέσα στην πέτρα: ο πέτρινος τοίχος μετράει −4 αντί για −6.
+  // Το −8 που έγραφε εδώ ήταν η παλιά τιμή της πέτρας· από τότε κατέβηκε σε −6
+  // και το σχόλιο έμεινε πίσω. Η συμπεριφορά ήταν πάντα σωστή: δείχνει στο
+  // sealed, όποια κι αν είναι η τιμή του.
   if (vibration && penalty === WALL_MATERIALS.stone) penalty = WALL_MATERIALS.sealed;
 
   return penalty;
