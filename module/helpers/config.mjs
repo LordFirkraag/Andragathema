@@ -320,15 +320,20 @@ ANDRAGATHIMA.armorTypes = {
  * Spell Schools
  * @type {Object}
  */
+// Τα κλειδιά είναι SpellSchool*, όχι Spell*: έτσι λέγονται στα lang/*.json.
+// Έδειχναν αλλού, σε κλειδιά που δεν υπήρχαν πουθενά, κι έτσι το dropdown της
+// σχολής στο φύλλο του ξορκιού τύπωνε το ίδιο το κλειδί - «ANDRAGATHIMA.
+// SpellAbjuration» αντί για «Αποτροπία». Φάνηκε μόλις ζητήθηκε η σχολή και σε
+// δεύτερο σημείο (ειδικεύσεις Βαθμού μαγείας).
 ANDRAGATHIMA.spellSchools = {
-  "apotropia": "ANDRAGATHIMA.SpellAbjuration",
-  "kliteusi": "ANDRAGATHIMA.SpellConjuration",
-  "manteia": "ANDRAGATHIMA.SpellDivination",
-  "epiklisi": "ANDRAGATHIMA.SpellEvocation",
-  "planaisthisia": "ANDRAGATHIMA.SpellIllusion",
-  "metastoixeiwsi": "ANDRAGATHIMA.SpellTransmutation",
-  "giteia": "ANDRAGATHIMA.SpellEnchantment",
-  "nekromanteia": "ANDRAGATHIMA.SpellNecromancy"
+  "apotropia": "ANDRAGATHIMA.SpellSchoolAbjuration",
+  "kliteusi": "ANDRAGATHIMA.SpellSchoolConjuration",
+  "manteia": "ANDRAGATHIMA.SpellSchoolDivination",
+  "epiklisi": "ANDRAGATHIMA.SpellSchoolEvocation",
+  "planaisthisia": "ANDRAGATHIMA.SpellSchoolIllusion",
+  "metastoixeiwsi": "ANDRAGATHIMA.SpellSchoolTransmutation",
+  "giteia": "ANDRAGATHIMA.SpellSchoolEnchantment",
+  "nekromanteia": "ANDRAGATHIMA.SpellSchoolNecromancy"
 };
 
 /**
